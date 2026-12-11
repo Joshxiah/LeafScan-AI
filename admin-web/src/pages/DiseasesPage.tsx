@@ -20,6 +20,9 @@ import { AdminLayout } from '../components/layout/AdminLayout';
 import { ApiError } from '../services/api';
 import * as diseaseService from '../services/disease.service';
 import { ControlLevelBadge } from '../components/ControlLevelBadge';
+import { FormattedText } from '../components/FormattedText';
+import { PpeWarning } from '../components/PpeWarning';
+import { SciName } from '../components/SciName';
 import { RISK_NAME, type DiseaseInfo, type RiskLevel } from '../types';
 
 const RISK_LEVELS: RiskLevel[] = ['none', 'low', 'moderate', 'high'];
@@ -136,7 +139,9 @@ function DiseaseSelector({
             <h3 className="text-base font-semibold text-gray-900">{disease.displayName}</h3>
           </div>
           {disease.scientificName && (
-            <p className="mt-0.5 text-xs italic text-gray-500">{disease.scientificName}</p>
+            <p className="mt-0.5 text-xs text-gray-500">
+              (<SciName value={disease.scientificName} />)
+            </p>
           )}
           <p className="mt-3 text-xs font-medium text-leaf-700">
             {disease.treatments.length} treatment{disease.treatments.length === 1 ? '' : 's'} →
@@ -170,15 +175,21 @@ function DiseaseCard({ disease, onEdit }: { disease: DiseaseInfo; onEdit: () => 
       </div>
 
       {disease.scientificName && (
-        <p className="mt-0.5 text-sm italic text-gray-500">{disease.scientificName}</p>
+        <p className="mt-0.5 text-sm text-gray-500">
+          (<SciName value={disease.scientificName} />)
+        </p>
       )}
       {disease.description && (
-        <p className="mt-3 whitespace-pre-line text-sm text-gray-700">{disease.description}</p>
+        <p className="mt-3 whitespace-pre-line text-sm text-gray-700">
+          <FormattedText value={disease.description} shownAbove={disease.scientificName} />
+        </p>
       )}
       {disease.symptoms && (
         <div className="mt-3">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Symptoms</h3>
-          <p className="mt-1 whitespace-pre-line text-sm text-gray-700">{disease.symptoms}</p>
+          <p className="mt-1 whitespace-pre-line text-sm text-gray-700">
+            <FormattedText value={disease.symptoms} shownAbove={disease.scientificName} />
+          </p>
         </div>
       )}
 
@@ -192,9 +203,15 @@ function DiseaseCard({ disease, onEdit }: { disease: DiseaseInfo; onEdit: () => 
           <ul className="mt-2 space-y-1.5">
             {disease.treatments.map((treatment) => (
               <li key={treatment.id} className="text-sm text-gray-700">
-                <span className="font-medium text-gray-900">{treatment.title}</span>{' '}
+                <span className="font-medium text-gray-900">
+                  <FormattedText value={treatment.title} shownAbove={disease.scientificName} />
+                </span>{' '}
                 <ControlLevelBadge level={treatment.controlLevel} /> —{' '}
-                {treatment.recommendationText}
+                <FormattedText
+                  value={treatment.recommendationText}
+                  shownAbove={disease.scientificName}
+                />
+                {treatment.controlLevel === 'chemical' && <PpeWarning />}
               </li>
             ))}
           </ul>
@@ -258,9 +275,15 @@ function DiseaseEditCard({
           label="Scientific name"
           value={scientificName}
           onChange={setScientificName}
-          placeholder="Puccinia polysora"
+          placeholder="*Puccinia polysora*"
+          hint="Put asterisks around the italic part, e.g. *Cercospora zeae-maydis*. Keep rank words (pv., f. sp., spp., var.) outside the asterisks."
         />
-        <EditArea label="Description" value={description} onChange={setDescription} />
+        <EditArea
+          label="Description"
+          value={description}
+          onChange={setDescription}
+          hint="Names the app knows (e.g. Puccinia polysora) are italicised automatically. Wrap any other scientific name in *asterisks*."
+        />
         <EditArea label="Symptoms" value={symptoms} onChange={setSymptoms} />
         <label className="block">
           <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
@@ -308,11 +331,13 @@ function EditField({
   value,
   onChange,
   placeholder,
+  hint,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
+  hint?: string;
 }) {
   return (
     <label className="block">
@@ -324,6 +349,7 @@ function EditField({
         placeholder={placeholder}
         className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none"
       />
+      {hint && <span className="mt-1 block text-xs text-gray-400">{hint}</span>}
     </label>
   );
 }
@@ -332,10 +358,12 @@ function EditArea({
   label,
   value,
   onChange,
+  hint,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  hint?: string;
 }) {
   return (
     <label className="block">
@@ -346,6 +374,7 @@ function EditArea({
         rows={3}
         className="mt-1 w-full resize-y rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none"
       />
+      {hint && <span className="mt-1 block text-xs text-gray-400">{hint}</span>}
     </label>
   );
 }

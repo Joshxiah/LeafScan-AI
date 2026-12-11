@@ -1,10 +1,10 @@
 /**
  * Opens the phone's gallery so the farmer can pick a corn-leaf photo.
  *
- * Shared by the Scan tab ("Choose from gallery") and the preview screen
- * ("Choose another photo"), so both ask for permission and report problems the
- * same way. There is no crop step here: the preview screen offers one, and the
- * model resizes the photo itself.
+ * Used by the camera screen (the gallery button, and "Choose another photo" on the
+ * rejection screen), so both ask for permission and report problems the same way.
+ * There is no crop step: the photo goes straight to scanning, and the model resizes
+ * it itself.
  */
 
 import { Alert } from 'react-native';

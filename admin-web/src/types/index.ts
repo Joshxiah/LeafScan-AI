@@ -384,8 +384,8 @@ export interface ListDetectionsResult {
 // Disease library (diseases + their treatment recommendations)
 // ============================================================
 
-/** IPM ladder, mildest first. */
-export type ControlLevel = 'prevention' | 'cultural' | 'monitoring' | 'chemical';
+/** IPM ladder, mildest first; level 5 "planning" is long-term (insurance, rotation crops). */
+export type ControlLevel = 'prevention' | 'cultural' | 'monitoring' | 'chemical' | 'planning';
 
 /** Matches TreatmentRecommendation in backend/src/services/disease.service.ts. */
 export interface TreatmentRecommendation {

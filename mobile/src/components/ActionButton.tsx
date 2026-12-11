@@ -6,7 +6,8 @@
  *                         a phone, so the press is the effect).
  *   primary             - filled green with white text; darker while pressed.
  *
- * Used by the Preview screen, <InvalidImageError> and <PhotoTipsSheet>.
+ * Used by the camera screen's scan states (<InvalidImageError>, <ScanFailed>,
+ * <SavedOffline>) and <PhotoTipsSheet>.
  */
 
 import { useEffect, useRef, useState } from 'react';

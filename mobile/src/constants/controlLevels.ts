@@ -12,6 +12,7 @@ export const CONTROL_LEVEL_ORDER: ControlLevel[] = [
   'cultural',
   'monitoring',
   'chemical',
+  'planning',
 ];
 
 export const CONTROL_LEVEL_STYLE: Record<
@@ -22,4 +23,5 @@ export const CONTROL_LEVEL_STYLE: Record<
   cultural: { step: 2, color: '#C99A00', tint: '#FFF6D6' },
   monitoring: { step: 3, color: '#E8761A', tint: '#FFEEDD' },
   chemical: { step: 4, color: '#D64545', tint: '#FBEAEA' },
+  planning: { step: 5, color: '#3B6FB6', tint: '#E8F0FB' },
 };

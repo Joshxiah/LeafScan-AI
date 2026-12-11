@@ -22,8 +22,11 @@ import { UpdateDiseaseInput } from '../utils/validation';
 export type RiskLevel = 'none' | 'low' | 'moderate' | 'high';
 export type DiseaseLang = 'en' | 'ceb';
 
-/** IPM ladder, mildest first: prevention -> cultural -> monitoring -> chemical. */
-export type ControlLevel = 'prevention' | 'cultural' | 'monitoring' | 'chemical';
+/**
+ * IPM ladder, mildest first: prevention -> cultural -> monitoring -> chemical,
+ * then level 5 "planning" (long-term: crop insurance, rotation crops).
+ */
+export type ControlLevel = 'prevention' | 'cultural' | 'monitoring' | 'chemical' | 'planning';
 
 export interface TreatmentRecommendation {
   id: number;
@@ -112,8 +115,8 @@ export async function listDiseases(lang: DiseaseLang = 'en'): Promise<DiseaseInf
               control_level
        FROM treatment_recommendations
        WHERE is_active = 1
-       ORDER BY FIELD(control_level, 'prevention', 'cultural', 'monitoring', 'chemical') = 0,
-                FIELD(control_level, 'prevention', 'cultural', 'monitoring', 'chemical'),
+       ORDER BY FIELD(control_level, 'prevention', 'cultural', 'monitoring', 'chemical', 'planning') = 0,
+                FIELD(control_level, 'prevention', 'cultural', 'monitoring', 'chemical', 'planning'),
                 id ASC`
     ),
   ]);

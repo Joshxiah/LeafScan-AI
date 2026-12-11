@@ -19,6 +19,9 @@ import { ApiError } from '../services/api';
 import * as recommendationService from '../services/recommendation.service';
 import * as diseaseService from '../services/disease.service';
 import { ControlLevelBadge } from '../components/ControlLevelBadge';
+import { FormattedText } from '../components/FormattedText';
+import { PpeWarning } from '../components/PpeWarning';
+import { SciName } from '../components/SciName';
 import { CONTROL_LEVELS } from '../constants/controlLevels';
 import type { ControlLevel, DiseaseInfo, RecommendationSummary } from '../types';
 
@@ -207,7 +210,9 @@ function DiseaseSelector({
           >
             <h3 className="text-base font-semibold text-gray-900">{disease.displayName}</h3>
             {disease.scientificName && (
-              <p className="mt-0.5 text-xs italic text-gray-500">{disease.scientificName}</p>
+              <p className="mt-0.5 text-xs text-gray-500">
+                (<SciName value={disease.scientificName} />)
+              </p>
             )}
             <p className="mt-3 text-xs font-medium text-leaf-700">
               {count} recommendation{count === 1 ? '' : 's'} →
@@ -253,7 +258,9 @@ function RecommendationCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-gray-900">{rec.title}</p>
+          <p className="text-sm font-semibold text-gray-900">
+            <FormattedText value={rec.title} />
+          </p>
           <div className="mt-1">
             <ControlLevelBadge level={rec.controlLevel} />
           </div>
@@ -265,19 +272,22 @@ function RecommendationCard({
         )}
       </div>
 
-      <p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">{rec.recommendationText}</p>
+      <p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">
+        <FormattedText value={rec.recommendationText} />
+      </p>
       {rec.applicationMethod && (
         <p className="mt-2 text-xs text-gray-600">
           <span className="font-semibold">Application: </span>
-          {rec.applicationMethod}
+          <FormattedText value={rec.applicationMethod} />
         </p>
       )}
       {rec.preventiveMeasures && (
         <p className="mt-1 text-xs text-gray-600">
           <span className="font-semibold">Prevention: </span>
-          {rec.preventiveMeasures}
+          <FormattedText value={rec.preventiveMeasures} />
         </p>
       )}
+      {rec.controlLevel === 'chemical' && <PpeWarning />}
 
       {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
 
@@ -466,6 +476,24 @@ function RecommendationModal({
               ))}
             </select>
           </label>
+
+          {controlLevel === 'chemical' && (
+            <div>
+              <PpeWarning />
+              <p className="mt-2 text-xs text-gray-600">
+                Chemical advice rules: name the <span className="font-semibold">active ingredient only</span>{' '}
+                - never a brand or trade name - and never tell farmers to mix products together. The
+                warning box above is shown to farmers automatically under every Level 4 treatment.
+              </p>
+            </div>
+          )}
+          {controlLevel === 'planning' && (
+            <p className="rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-900">
+              Level 5 is long-term planning: crop insurance (PCIC), resistant or tolerant varieties
+              (only from DA, NSIC/BPI, PhilMaize, PhilRice or CAO sources) and rotation crops. For
+              rotation, list only crops that are not hosts of this disease.
+            </p>
+          )}
 
           <ModalField label="Title" value={title} onChange={setTitle} placeholder="Fungicide Application" />
           <ModalArea

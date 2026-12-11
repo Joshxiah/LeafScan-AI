@@ -17,8 +17,12 @@
 -- "barayti") everywhere in the treatment text.
 --
 -- The Cebuano below was written by Claude, not reviewed by a native
--- speaker - a CAO agronomist should check the wording, and confirm
--- the product example, before farmers rely on it.
+-- speaker - a CAO agronomist should check the wording before farmers
+-- rely on it.
+--
+-- Superseded by update_disease_content.sql (which replaces these starter
+-- rows). Dec 2026: the product example ("Armure") that used to be here was
+-- removed - the app never names a brand, only the active ingredient.
 --
 -- Run ONCE after add_disease_translations.sql. Re-runnable: every
 -- step is guarded or idempotent.
@@ -70,9 +74,9 @@ WHERE control_level IS NULL AND title IN ('Crop Rotation', 'Residue Management')
 -- Chemical advice: state the threshold, an example, and the danger.
 UPDATE treatment_recommendations SET
   recommendation_text = CONCAT(recommendation_text,
-    ' Use chemicals only when damage reaches about 50-60% (the IPM threshold) and lighter controls are no longer enough. Example fungicide: Armure (difenoconazole + propiconazole). Chemicals are poisonous - wear gloves and a mask, and follow the label.'),
+    ' Use chemicals only when damage reaches about 50-60% (the IPM threshold) and lighter controls are no longer enough. Chemicals are poisonous - wear gloves and a mask, and follow the label.'),
   recommendation_text_ceb = IF(recommendation_text_ceb IS NULL, NULL, CONCAT(recommendation_text_ceb,
-    ' Gamita lang ang kemikal kung ang kadaot moabot na sa mga 50-60% (IPM threshold) ug dili na igo ang mas gaan nga pamaagi. Pananglitan nga fungicide: Armure (difenoconazole + propiconazole). Peligroso ang kemikal - magsuot og guwantes ug mask, ug sunda ang label.'))
+    ' Gamita lang ang kemikal kung ang kadaot moabot na sa mga 50-60% (IPM threshold) ug dili na igo ang mas gaan nga pamaagi. Peligroso ang kemikal - magsuot og guwantes ug mask, ug sunda ang label.'))
 WHERE control_level = 'chemical' AND recommendation_text NOT LIKE '%IPM threshold%';
 
 -- Rust-resistant varieties: say what to plant and what to do if rust still shows.
@@ -115,15 +119,15 @@ CROSS JOIN (
            'Cultural Control',
            'Kultural nga Pagpugong',
            'Keep the field clean: clear weeds and bury or remove crop residue, rotate with a non-host crop, and give plants enough space for airflow.',
-           'Limpyohi ang uma: tangtanga ang sagbot, ilubong o kuhaa ang salin sa tanom, pag-ilis og tanom nga dili host, ug hatagi og igo nga luna ang tanom aron makaagi ang hangin.',
+           'Limpyohi ang uma: tangtanga ang sagbot, ilubong o kuhaa ang salin sa tanom, pag puli-puli og tanom nga dili host, ug hatagi og igo nga luna ang tanom aron makaagi ang hangin.',
            'Water at the base of the plants in the morning, not over the leaves late in the day.',
            'Tubigi ang ubos sa tanom sa buntag, dili ang mga dahon sa hapon o gabii.'
     UNION ALL
     SELECT 'chemical',
            'Fungicide Application',
            'Paggamit og Fungicide',
-           'Use chemicals only when damage reaches about 50-60% (the IPM threshold) and lighter controls are no longer enough. Example fungicide: Armure (difenoconazole + propiconazole). Chemicals are poisonous - wear gloves and a mask, and follow the label.',
-           'Gamita lang ang kemikal kung ang kadaot moabot na sa mga 50-60% (IPM threshold) ug dili na igo ang mas gaan nga pamaagi. Pananglitan nga fungicide: Armure (difenoconazole + propiconazole). Peligroso ang kemikal - magsuot og guwantes ug mask, ug sunda ang label.',
+           'Use chemicals only when damage reaches about 50-60% (the IPM threshold) and lighter controls are no longer enough. Chemicals are poisonous - wear gloves and a mask, and follow the label.',
+           'Gamita lang ang kemikal kung ang kadaot moabot na sa mga 50-60% (IPM threshold) ug dili na igo ang mas gaan nga pamaagi. Peligroso ang kemikal - magsuot og guwantes ug mask, ug sunda ang label.',
            'Follow the label rate and the pre-harvest interval.',
            'Sunda ang gidaghanon ug pre-harvest interval nga nakasulat sa label.'
 ) AS lv

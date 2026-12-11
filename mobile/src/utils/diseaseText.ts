@@ -3,11 +3,32 @@
  * screen and the Disease detail screen so both show the same content.
  */
 
+/** A piece that ends in a lone capital + period is a genus initial ("C."), not the end of a sentence. */
+const ENDS_WITH_INITIAL = /(?:^|\s)[A-Z]\.$/;
+
+/**
+ * Splits prose into sentences at ". " - except right after a genus
+ * initial, so "caused by C. zeae-maydis in warm weather." stays whole.
+ */
+export function splitSentences(text: string): string[] {
+  const sentences: string[] = [];
+  for (const piece of text.split(/(?<=\.)\s+/)) {
+    const previous = sentences[sentences.length - 1];
+    if (previous !== undefined && ENDS_WITH_INITIAL.test(previous) && /^[a-z]/.test(piece)) {
+      sentences[sentences.length - 1] = `${previous} ${piece}`;
+    } else {
+      sentences.push(piece);
+    }
+  }
+  return sentences;
+}
+
 /** Turns one blob of prose into individual bullet points. */
 export function toBullets(text: string | null): string[] {
   if (!text) return [];
   return text
-    .split(/\n|(?<=\.)\s+/)
+    .split('\n')
+    .flatMap((line) => splitSentences(line))
     .map((s) => s.trim())
     .filter(Boolean);
 }

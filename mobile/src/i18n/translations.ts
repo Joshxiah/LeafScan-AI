@@ -302,6 +302,8 @@ export interface Translations {
     errorTitle: string;
     errorImageUnreadable: string;
     errorGalleryOpen: string;
+    /** Spinner text over the camera while a photo is being scanned. */
+    analyzing: string;
   };
 
   camera: {
@@ -314,41 +316,35 @@ export interface Translations {
     tapToCapture: string;
   };
 
+  /**
+   * The crop editor (used for the Settings profile photo) and "Choose another photo".
+   * The Preview screen these strings once belonged to is gone: scanning starts the
+   * moment a photo is taken or picked.
+   */
   preview: {
-    backLink: string;
-    reviewTitle: string;
-    reviewSubtitle: string;
-    uploadedTitle: string;
-    uploadedSubtitle: string;
-    errorGeneric: string;
-    uploadDetails: string;
-    fileName: string;
-    size: string;
-    type: string;
-    storedAt: string;
-    useThisImage: string;
-    uploading: string;
-    retakePhoto: string;
     chooseAnother: string;
-    /** Crop button on the review screen, and the crop editor it opens. */
-    crop: string;
     cropTitle: string;
     cropHint: string;
     cropApply: string;
     cropCancel: string;
     cropping: string;
     cropError: string;
-    viewDiagnosis: string;
-    noImage: string;
-    chooseImageLink: string;
-    savedOfflineTitle: string;
-    savedOfflineSubtitle: string;
-    /** Button label while the phone itself is scanning the leaf (no internet). */
-    scanning: string;
-    offlineResultTitle: string;
-    offlineResultSubtitle: string;
+  };
+
+  /** Full-screen "Saved on your phone" state: no internet and no on-device model in this build. */
+  savedOffline: {
+    title: string;
+    subtitle: string;
     scanAnother: string;
     backToHome: string;
+  };
+
+  /** Full-screen state when scanning a photo failed (server / model error, not "not a corn leaf"). */
+  scanError: {
+    title: string;
+    /** Shown when the error has no message of its own. */
+    fallbackMessage: string;
+    tryAgain: string;
   };
 
   /**
@@ -383,7 +379,23 @@ export interface Translations {
     cultural: { label: string; when: string };
     monitoring: { label: string; when: string };
     chemical: { label: string; when: string };
-    chemicalWarning: string;
+    /** Level 5: long-term advice (crop insurance, resistant varieties, rotation crops). */
+    planning: { label: string; when: string };
+    /** Safety box shown under every chemical-level (Level 4) treatment: PpeWarningBox. */
+    ppe: {
+      title: string;
+      wearLabel: string;
+      gear: {
+        gloves: string;
+        mask: string;
+        longSleeves: string;
+        boots: string;
+        eyeProtection: string;
+      };
+      washAfterUse: string;
+      followLabel: string;
+      noCocktail: string;
+    };
   };
 
   diseaseDetail: {
@@ -394,6 +406,31 @@ export interface Translations {
     treatment: string;
     noTreatmentYet: string;
     howToApply: string;
+    /** Chip shown after pinch-zooming the text, to go back to the normal size. */
+    resetTextSize: string;
+    /** Title of the dropdown that holds the resistant-variety table. */
+    resistantVarieties: string;
+    noVarieties: string;
+    varietyColumns: {
+      variety: string;
+      description: string;
+      source: string;
+    };
+  };
+
+  /** "Read Aloud" (text-to-speech) button: ReadAloudButton, and the numbers/pauses in utils/speechText.ts. */
+  readAloud: {
+    /** Button label while idle. */
+    label: string;
+    /** Button label while it is reading (tap to stop). */
+    stopLabel: string;
+    /** Screen-reader hints for the two states. */
+    readHint: string;
+    stopHint: string;
+    /** Shown when the phone has no speech engine / voice at all. */
+    unavailable: string;
+    /** Spoken after a number: "85 percent". */
+    percent: string;
   };
 
   diagnosis: {
@@ -765,6 +802,7 @@ export const en: Translations = {
     errorTitle: 'Error',
     errorImageUnreadable: 'That photo could not be read. Please try another one.',
     errorGalleryOpen: 'Could not open your gallery. Please try again.',
+    analyzing: 'Analyzing your photo…',
   },
 
   camera: {
@@ -779,40 +817,27 @@ export const en: Translations = {
   },
 
   preview: {
-    backLink: '‹ Back',
-    reviewTitle: 'Review your photo',
-    reviewSubtitle: 'Make sure this is a corn leaf and clearly visible before sending.',
-    uploadedTitle: 'Photo uploaded',
-    uploadedSubtitle: 'The photo below is being served from the server.',
-    errorGeneric: 'The photo could not be uploaded. Please try again.',
-    uploadDetails: 'Upload details',
-    fileName: 'File name',
-    size: 'Size',
-    type: 'Type',
-    storedAt: 'Stored at',
-    useThisImage: 'Use this photo',
-    uploading: 'Uploading...',
-    retakePhoto: 'Retake photo',
     chooseAnother: 'Choose another photo',
-    crop: 'Crop',
     cropTitle: 'Crop photo',
     cropHint: 'Drag the edges or corners to frame the leaf. Drag inside to move the frame.',
     cropApply: 'Apply',
     cropCancel: 'Cancel',
     cropping: 'Cropping...',
     cropError: 'The photo could not be cropped. Please try again.',
-    viewDiagnosis: 'View diagnosis',
-    noImage: 'No photo was provided.',
-    chooseImageLink: 'Choose a photo',
-    savedOfflineTitle: 'Saved on your phone',
-    savedOfflineSubtitle:
+  },
+
+  savedOffline: {
+    title: 'Saved on your phone',
+    subtitle:
       'No internet right now. Your photo is saved on this phone and will be uploaded and scanned automatically once you are back online. You will find the result in History.',
-    scanning: 'Scanning...',
-    offlineResultTitle: 'Scanned on your phone',
-    offlineResultSubtitle:
-      'No internet, so your phone scanned this leaf by itself. The photo will upload automatically once you are back online.',
     scanAnother: 'Scan another leaf',
     backToHome: 'Back to home',
+  },
+
+  scanError: {
+    title: "We couldn't scan your photo",
+    fallbackMessage: 'Something went wrong while scanning your photo. Please try again.',
+    tryAgain: 'Try again',
   },
 
   invalidImage: invalidImageEn,
@@ -825,7 +850,24 @@ export const en: Translations = {
     cultural: { label: 'Cultural', when: 'Good farm practices - rotation, clean field, spacing' },
     monitoring: { label: 'Monitoring', when: 'Check the field regularly to catch it early' },
     chemical: { label: 'Chemical', when: 'If it keeps spreading - FPA-registered fungicide only' },
-    chemicalWarning: 'Poisonous - wear gloves and a mask, and follow the label.',
+    planning: {
+      label: 'Long-term planning',
+      when: 'Plan ahead - crop insurance',
+    },
+    ppe: {
+      title: 'WARNING: POISONOUS - WEAR PROTECTIVE GEAR',
+      wearLabel: 'Wear:',
+      gear: {
+        gloves: 'Gloves',
+        mask: 'Face mask',
+        longSleeves: 'Long sleeves',
+        boots: 'Boots',
+        eyeProtection: 'Eye protection (goggles)',
+      },
+      washAfterUse: 'Wash your hands, body and clothes after use.',
+      followLabel: 'Follow the product label.',
+      noCocktail: 'Do not mix different pesticides together (no cocktails).',
+    },
   },
 
   diseaseDetail: {
@@ -837,6 +879,23 @@ export const en: Translations = {
     noTreatmentYet:
       'The City Agriculture Office has not published treatment recommendations for this disease yet. Check back soon.',
     howToApply: 'How to apply: ',
+    resetTextSize: 'Reset text size',
+    resistantVarieties: 'Resistant varieties',
+    noVarieties: 'No varieties listed yet.',
+    varietyColumns: {
+      variety: 'Variety',
+      description: 'Description',
+      source: 'Source/Reference',
+    },
+  },
+
+  readAloud: {
+    label: 'Read Aloud',
+    stopLabel: 'Stop',
+    readHint: 'Reads the text on this screen out loud',
+    stopHint: 'Stops the reading',
+    unavailable: 'Text-to-speech is not available on this device.',
+    percent: 'percent',
   },
 
   diagnosis: {
@@ -1239,6 +1298,7 @@ export const ceb: Translations = {
     errorTitle: 'Sayop',
     errorImageUnreadable: 'Dili mabasa kanang litrato. Palihug sulayi ang lain.',
     errorGalleryOpen: 'Dili maablihan ang imong gallery. Palihug sulayi pag-usab.',
+    analyzing: 'Gina-analyze ang imong litrato…',
   },
 
   camera: {
@@ -1253,40 +1313,27 @@ export const ceb: Translations = {
   },
 
   preview: {
-    backLink: '‹ Balik',
-    reviewTitle: 'Susiha ang imong litrato',
-    reviewSubtitle: 'Siguroha nga dahon kini sa mais ug klaro kini sa wala pa ipadala.',
-    uploadedTitle: 'Na-upload na ang litrato',
-    uploadedSubtitle: 'Ang litrato sa ubos gikan na sa server.',
-    errorGeneric: 'Wala ma-upload ang litrato. Palihug sulayi pag-usab.',
-    uploadDetails: 'Detalye sa upload',
-    fileName: 'Ngalan sa file',
-    size: 'Gidak-on',
-    type: 'Klase',
-    storedAt: 'Gitipigan sa',
-    useThisImage: 'Gamiton kini nga litrato',
-    uploading: 'Ginaupload...',
-    retakePhoto: 'Pagkuha pag-usab',
     chooseAnother: 'Pagpili og lain nga litrato',
-    crop: 'I-crop',
     cropTitle: 'I-crop ang litrato',
     cropHint: 'Ibira ang mga ngilit o suok aron maframe ang dahon. Ibira sa sulod aron ibalhin ang frame.',
     cropApply: 'Gamiton',
     cropCancel: 'Kanselahon',
     cropping: 'Gi-crop...',
     cropError: 'Wala ma-crop ang litrato. Palihug sulayi pag-usab.',
-    viewDiagnosis: 'Tan-awa ang diagnosis',
-    noImage: 'Walay litrato nga gihatag.',
-    chooseImageLink: 'Pagpili og litrato',
-    savedOfflineTitle: 'Gitipigan sa imong telepono',
-    savedOfflineSubtitle:
+  },
+
+  savedOffline: {
+    title: 'Gitipigan sa imong telepono',
+    subtitle:
       'Walay internet karon. Gitipigan ang imong litrato ug awtomatiko kini i-upload ug i-scan inig naa na pud kay internet. Makita nimo ang resulta sa History.',
-    scanning: 'Gi-scan...',
-    offlineResultTitle: 'Na-scan sa imong telepono',
-    offlineResultSubtitle:
-      'Walay internet, busa ang imong telepono mismo ang nag-scan niini nga dahon. Awtomatiko ma-upload ang litrato inig naa na pud kay internet.',
     scanAnother: 'Mag-scan og lain nga dahon',
     backToHome: 'Balik sa home',
+  },
+
+  scanError: {
+    title: 'Wala namo ma-scan ang imong litrato',
+    fallbackMessage: 'Adunay sayop nga nahitabo samtang gi-scan ang imong litrato. Palihug sulayi pag-usab.',
+    tryAgain: 'Sulayi pag-usab',
   },
 
   invalidImage: invalidImageCeb,
@@ -1296,10 +1343,27 @@ export const ceb: Translations = {
     guideTitle: 'PILI SUMALA SA KALALA',
     guideSubtitle: 'Sugdi sa pinakagaan nga lebel. Mosaka ra kung nagkaylap gihapon ang sakit.',
     prevention: { label: 'Paglikay', when: 'Sa dili pa magtanom - pilia ang lig-on nga barayti' },
-    cultural: { label: 'Kultural', when: 'Maayong pamaagi sa pag-uma - pag-ilis sa tanom, limpyo nga uma, gilay-on' },
-    monitoring: { label: 'Pagbantay', when: 'Susiha kanunay ang uma aron sayo makit-an' },
+    cultural: { label: 'Kultural', when: 'Maayong pamaagi sa pag-uma - pag puli-puli sa tanom, limpyo nga uma, gilay-on' },
+    monitoring: { label: 'Pag monitor', when: 'Susiha kanunay ang uma aron sayo makit-an' },
     chemical: { label: 'Kemikal', when: 'Kung nagkaylap gihapon - fungicide nga rehistrado sa FPA lang' },
-    chemicalWarning: 'Peligroso - magsuot og guwantes ug mask, ug sunda ang label.',
+    planning: {
+      label: 'Dugay nga Pagplano',
+      when: 'Pagplano sa unahan - insurance sa tanom',
+    },
+    ppe: {
+      title: 'PAG-AMPING: PELIGROSO - ISUOT ANG PANGPROTEKTAR',
+      wearLabel: 'Isuot:',
+      gear: {
+        gloves: 'Guwantes',
+        mask: 'Mask',
+        longSleeves: 'Taas nga manggas',
+        boots: 'Botas',
+        eyeProtection: 'Panalipod sa mata (goggles)',
+      },
+      washAfterUse: 'Hugasi ang imong kamot, lawas, ug sinina human sa paggamit.',
+      followLabel: 'Sunda ang label sa produkto.',
+      noCocktail: 'Ayaw isagol ang lain-laing kemikal (bawal ang cocktail).',
+    },
   },
 
   diseaseDetail: {
@@ -1311,6 +1375,23 @@ export const ceb: Translations = {
     noTreatmentYet:
       'Wala pa mag-publish ang City Agriculture Office og rekomendasyon sa tambal para ani nga sakit. Balik ug susiha sa ulahi.',
     howToApply: 'Paagi sa paggamit: ',
+    resetTextSize: 'Ibalik ang gidak-on sa letra',
+    resistantVarieties: 'Mga variety nga resistant',
+    noVarieties: 'Wala pay nakalista nga variety.',
+    varietyColumns: {
+      variety: 'Barayti',
+      description: 'Deskripsyon',
+      source: 'Tinubdan',
+    },
+  },
+
+  readAloud: {
+    label: 'Basaha',
+    stopLabel: 'Undang',
+    readHint: 'Basahon sa kusog ang teksto niini nga screen',
+    stopHint: 'Undangon ang pagbasa',
+    unavailable: 'Walay text-to-speech sa imong device',
+    percent: 'porsyento',
   },
 
   diagnosis: {

@@ -448,7 +448,7 @@ export const updateDiseaseSchema = z.object({
 });
 
 /** How severe an infection each treatment is meant for - see database/update_disease_content.sql. */
-const controlLevelSchema = z.enum(['prevention', 'cultural', 'monitoring', 'chemical']);
+const controlLevelSchema = z.enum(['prevention', 'cultural', 'monitoring', 'chemical', 'planning']);
 
 /** The CAO adding a treatment recommendation for a disease. */
 export const createRecommendationSchema = z.object({

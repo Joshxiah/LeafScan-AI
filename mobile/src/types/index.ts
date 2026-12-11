@@ -20,8 +20,12 @@ export type RiskLevel = 'none' | 'low' | 'moderate' | 'high';
  */
 export type ConfidenceLevel = 'low' | 'moderate' | 'high';
 
-/** IPM ladder, mildest first: how severe an infection a treatment is for. */
-export type ControlLevel = 'prevention' | 'cultural' | 'monitoring' | 'chemical';
+/**
+ * IPM ladder, mildest first: how severe an infection a treatment is for.
+ * Level 5 "planning" is not a step up in severity - it is long-term advice
+ * (crop insurance, rotation crops).
+ */
+export type ControlLevel = 'prevention' | 'cultural' | 'monitoring' | 'chemical' | 'planning';
 
 /** One expert-verified treatment, published by the CAO. */
 export interface DiseaseTreatment {

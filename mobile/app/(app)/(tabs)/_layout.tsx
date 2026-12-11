@@ -7,7 +7,7 @@
  * the compact <AppBar> with its own screen title.
  *
  * Full-screen flows that should hide the tab bar (camera,
- * preview, the CAO report) live one level up in app/(app)/ and
+ * the CAO report) live one level up in app/(app)/ and
  * are pushed over this navigator.
  */
 

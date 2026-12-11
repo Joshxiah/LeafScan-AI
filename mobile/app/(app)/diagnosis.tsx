@@ -29,8 +29,12 @@ import { ScanClassLabel } from '../../src/data/scanStats';
 import { useAuth } from '../../src/context/AuthContext';
 import { mediaUrl } from '../../src/utils/media';
 import { Bullet } from '../../src/components/Bullet';
+import { FormattedText } from '../../src/components/FormattedText';
 import { ControlLevelPill } from '../../src/components/ControlLevelPill';
+import { PpeWarningBox } from '../../src/components/PpeWarningBox';
+import { ReadAloudButton } from '../../src/components/ReadAloudButton';
 import { splitDescription, toBullets } from '../../src/utils/diseaseText';
+import { buildScanSpeech } from '../../src/utils/speechText';
 import { CONTROL_LEVEL_STYLE, CONTROL_LEVEL_ORDER } from '../../src/constants/controlLevels';
 
 /** Route params arrive as plain strings, so each one is checked against these before use. */
@@ -103,6 +107,16 @@ export default function DiagnosisScreen() {
       ? t.diseaseNames[classLabel as ScanClassLabel]
       : 'Unknown';
 
+  // What "Read Aloud" says: the same name, confidence and description the
+  // screen shows, in the language it is shown in.
+  const speechText = buildScanSpeech({
+    t,
+    name: disease?.displayName ?? fallbackName,
+    confidence: confidenceValue,
+    confidenceLevel,
+    description,
+  });
+
   return (
     <SafeAreaView className="flex-1 bg-[#F5FAF6]" edges={['top', 'bottom']}>
       {/* Light page: dark status-bar icons (the app default is light). */}
@@ -174,9 +188,12 @@ export default function DiagnosisScreen() {
           </Text>
         </View>
 
-        <Text className="mt-2 text-[26px] font-extrabold leading-8 text-[#16241B]">
-          {disease?.displayName ?? fallbackName}
-        </Text>
+        <View className="mt-2 flex-row items-start">
+          <Text className="flex-1 text-[26px] font-extrabold leading-8 text-[#16241B]">
+            {disease?.displayName ?? fallbackName}
+          </Text>
+          <ReadAloudButton text={speechText} language={language} style={{ marginLeft: 12, marginTop: 2 }} />
+        </View>
         <Text className="mt-0.5 text-[13px] italic text-[#9BAAA1]">
           {t.common.corn} (Zea mays)
         </Text>
@@ -201,7 +218,7 @@ export default function DiagnosisScreen() {
 
         {/* ---------- Description ---------- */}
         {description ? (
-          <Text className="mt-5 text-[13.5px] leading-5 text-[#3F5246]">{description}</Text>
+          <FormattedText value={description} className="mt-5 text-[13.5px] leading-5 text-[#3F5246]" />
         ) : !diseases && !loadError ? (
           <ActivityIndicator className="mt-5" color={brand.accent} />
         ) : null}
@@ -274,7 +291,6 @@ export default function DiagnosisScreen() {
 }
 
 function ActionCard({ text, level }: { text: string; level?: ControlLevel | null }) {
-  const { t } = useLanguage();
   const accent = level ? CONTROL_LEVEL_STYLE[level].color : brand.accent;
 
   return (
@@ -289,9 +305,9 @@ function ActionCard({ text, level }: { text: string; level?: ControlLevel | null
       ) : null}
       <Text className="text-[13px] leading-5 text-[#16241B]">{text}</Text>
       {level === 'chemical' ? (
-        <Text className="mt-2 text-[12px] font-semibold" style={{ color: accent }}>
-          {t.treatmentLevels.chemicalWarning}
-        </Text>
+        <View className="mt-3">
+          <PpeWarningBox />
+        </View>
       ) : null}
     </View>
   );

@@ -5,7 +5,7 @@ USE leafscan_ai;
 UPDATE diseases SET
   class_label = 'southern_rust',
   display_name = 'Southern Rust',
-  scientific_name = 'Puccinia polysora',
+  scientific_name = '*Puccinia polysora*',
   description = 'A fungal disease of corn caused by Puccinia polysora. It develops in warm, humid conditions and spreads through airborne spores.',
   symptoms = 'Small, circular to oval orange to light-brown pustules clustered mostly on the upper leaf surface. Pustules rupture the leaf surface and release powdery orange spores.',
   display_name_ceb = 'Habagatang Taya',

@@ -269,7 +269,7 @@ export function changeVsPreviousPeriod(
 /**
  * STAND-IN for the real MobileNetV2 classifier (Phase 13).
  *
- * The Preview screen calls this after a photo uploads successfully,
+ * The scan flow used to call this after a photo uploaded successfully,
  * so the app has SOMETHING to show on the Diagnosis screen today.
  * It does not look at the photo at all - it just picks a class with
  * roughly the same odds a real corn field would produce (mostly

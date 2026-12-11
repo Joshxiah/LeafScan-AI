@@ -1,6 +1,6 @@
 /**
- * Full-screen crop editor, opened from the Preview screen (free-form) and for the
- * profile photo in Settings (locked to a square, see `aspect`).
+ * Full-screen crop editor, used for the profile photo in Settings (locked to a
+ * square, see `aspect`; leave `aspect` out for a free-form crop).
  *
  * Shows the photo with a crop frame on top. Drag inside the frame to move it,
  * drag an edge or a corner to resize it. "Apply" cuts the photo down to the

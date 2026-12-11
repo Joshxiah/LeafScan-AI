@@ -1,7 +1,7 @@
 /**
  * Scans taken while offline, waiting to be uploaded.
  *
- * With no connection the Preview screen scans the leaf on the phone
+ * With no connection the scan flow (scanPhoto.ts) scans the leaf on the phone
  * (onDeviceScan.ts) and saves the photo here WITH that result, so the farmer
  * has their answer straight away and Home / History list it. Uploading is
  * only housekeeping: syncPendingScans() sends the photo the next time the

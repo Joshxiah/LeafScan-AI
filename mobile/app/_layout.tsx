@@ -8,14 +8,22 @@
 
 import '../global.css';
 
+import { useEffect } from 'react';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { LanguageProvider } from '../src/context/LanguageContext';
 import { AuthProvider } from '../src/context/AuthContext';
+import { prepareTts } from '../src/utils/tts';
 
 export default function RootLayout() {
+  // Look up the phone's text-to-speech voices once at start-up, so the first
+  // "Read Aloud" tap does not have to wait for the speech engine.
+  useEffect(() => {
+    void prepareTts();
+  }, []);
+
   return (
     <SafeAreaProvider>
       <LanguageProvider>

@@ -24,6 +24,9 @@ import * as diseaseService from '../services/disease.service';
 import * as farmerService from '../services/farmer.service';
 import { downloadExcel, todayStamp } from '../services/excel';
 import { ControlLevelBadge } from '../components/ControlLevelBadge';
+import { FormattedText } from '../components/FormattedText';
+import { PpeWarning } from '../components/PpeWarning';
+import { SciName } from '../components/SciName';
 import { RISK_NAME } from '../types';
 import type { DetectionSummary, DiseaseInfo, RiskLevel } from '../types';
 
@@ -508,7 +511,9 @@ function DiseaseDetailModal({
               )}
             </div>
             {disease.scientificName && (
-              <p className="mt-0.5 text-sm italic text-gray-500">{disease.scientificName}</p>
+              <p className="mt-0.5 text-sm text-gray-500">
+                (<SciName value={disease.scientificName} />)
+              </p>
             )}
           </div>
           <button
@@ -523,7 +528,9 @@ function DiseaseDetailModal({
 
         <div className="overflow-y-auto px-6 py-5">
           {disease.description && (
-            <p className="whitespace-pre-line text-sm text-gray-700">{disease.description}</p>
+            <p className="whitespace-pre-line text-sm text-gray-700">
+              <FormattedText value={disease.description} shownAbove={disease.scientificName} />
+            </p>
           )}
 
           {disease.symptoms && (
@@ -531,7 +538,9 @@ function DiseaseDetailModal({
               <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-400">
                 Symptoms
               </h3>
-              <p className="mt-1 whitespace-pre-line text-sm text-gray-700">{disease.symptoms}</p>
+              <p className="mt-1 whitespace-pre-line text-sm text-gray-700">
+                <FormattedText value={disease.symptoms} shownAbove={disease.scientificName} />
+              </p>
             </div>
           )}
 
@@ -545,21 +554,33 @@ function DiseaseDetailModal({
               <ul className="mt-2 space-y-3">
                 {disease.treatments.map((treatment) => (
                   <li key={treatment.id} className="text-sm text-gray-700">
-                    <span className="font-medium text-gray-900">{treatment.title}</span>{' '}
+                    <span className="font-medium text-gray-900">
+                      <FormattedText value={treatment.title} shownAbove={disease.scientificName} />
+                    </span>{' '}
                     <ControlLevelBadge level={treatment.controlLevel} /> —{' '}
-                    {treatment.recommendationText}
+                    <FormattedText
+                      value={treatment.recommendationText}
+                      shownAbove={disease.scientificName}
+                    />
                     {treatment.applicationMethod && (
                       <p className="mt-1 text-xs text-gray-600">
                         <span className="font-semibold">Application: </span>
-                        {treatment.applicationMethod}
+                        <FormattedText
+                          value={treatment.applicationMethod}
+                          shownAbove={disease.scientificName}
+                        />
                       </p>
                     )}
                     {treatment.preventiveMeasures && (
                       <p className="mt-0.5 text-xs text-gray-600">
                         <span className="font-semibold">Prevention: </span>
-                        {treatment.preventiveMeasures}
+                        <FormattedText
+                          value={treatment.preventiveMeasures}
+                          shownAbove={disease.scientificName}
+                        />
                       </p>
                     )}
+                    {treatment.controlLevel === 'chemical' && <PpeWarning />}
                   </li>
                 ))}
               </ul>

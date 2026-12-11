@@ -166,7 +166,7 @@ CREATE TABLE diseases (
     id                  INT UNSIGNED NOT NULL AUTO_INCREMENT,
     class_label         VARCHAR(50)  NOT NULL,
     display_name        VARCHAR(100) NOT NULL,
-    scientific_name     VARCHAR(150) DEFAULT NULL,
+    scientific_name     VARCHAR(150) DEFAULT NULL,  -- *Genus epithet*: asterisks mark the italic part
     description         TEXT         DEFAULT NULL,
     symptoms            TEXT         DEFAULT NULL,
     default_risk_level  ENUM('none', 'low', 'moderate', 'high')
@@ -387,7 +387,7 @@ INSERT INTO diseases
 VALUES
     ('southern_rust',
      'Southern Rust',
-     'Puccinia polysora',
+     '*Puccinia polysora*',
      'A fungal disease of corn caused by Puccinia polysora. It develops in warm, humid conditions and spreads through airborne spores.',
      'Small, circular to oval orange to light-brown pustules clustered mostly on the upper leaf surface. Pustules rupture the leaf surface and release powdery orange spores.',
      'moderate',
@@ -395,7 +395,7 @@ VALUES
 
     ('gray_leaf_spot',
      'Gray Leaf Spot',
-     'Cercospora zeae-maydis',
+     '*Cercospora zeae-maydis*',
      'A fungal disease caused by Cercospora zeae-maydis. It favors warm, humid weather and survives in corn residue left on the field.',
      'Narrow, rectangular tan to gray lesions with straight edges that run parallel to the leaf veins. Lesions may merge and blight large areas of the leaf.',
      'high',
@@ -411,7 +411,7 @@ VALUES
 
     ('northern_leaf_blight',
      'Northern Leaf Blight',
-     'Exserohilum turcicum',
+     '*Exserohilum turcicum*',
      'A fungal disease caused by Exserohilum turcicum. It develops in moderate temperatures with extended periods of leaf wetness.',
      'Long, elliptical cigar-shaped gray-green to tan lesions, often several centimeters in length. Severe infection can blight the entire leaf.',
      'high',

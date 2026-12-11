@@ -40,8 +40,6 @@ import {
   ScrollView,
   ActivityIndicator,
   RefreshControl,
-  Modal,
-  useWindowDimensions,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -49,19 +47,22 @@ import { Ionicons } from '@expo/vector-icons';
 
 import EmptyState from '../../../src/components/EmptyState';
 import { SearchInput } from '../../../src/components/SearchInput';
+import ZoomableImageModal from '../../../src/components/ZoomableImageModal';
 import { getCachedDiseases, listDiseases } from '../../../src/services/disease.service';
 import { useLanguage } from '../../../src/context/LanguageContext';
 import { Disease } from '../../../src/types';
 import { brand, shadows } from '../../../src/constants/theme';
 import { diseaseImage } from '../../../src/constants/diseaseImages';
+import { FormattedText } from '../../../src/components/FormattedText';
+import { SciName } from '../../../src/components/SciName';
+import { splitSentences } from '../../../src/utils/diseaseText';
 
 type LoadState = 'loading' | 'error' | 'ready';
 
 /** First couple of sentences, so the preview stays short. */
 function symptomPreview(text: string | null): string | null {
   if (!text) return null;
-  const match = text.match(/^(?:[^.]+\.){1,2}/);
-  return (match ? match[0] : text).trim();
+  return splitSentences(text).slice(0, 2).join(' ').trim();
 }
 
 export default function LibraryScreen() {
@@ -226,8 +227,8 @@ function DiseaseCard({
         </Text>
 
         {disease.scientificName ? (
-          <Text className="mt-0.5 text-[11px] italic text-[#9BAAA1]" numberOfLines={1}>
-            {disease.scientificName}
+          <Text className="mt-0.5 text-[11px] text-[#9BAAA1]" numberOfLines={1}>
+            (<SciName value={disease.scientificName} />)
           </Text>
         ) : null}
 
@@ -238,9 +239,12 @@ function DiseaseCard({
             <Text className="text-[10px] font-bold tracking-wide text-[#9BAAA1]">
               {symptomsLabel}
             </Text>
-            <Text className="mt-1 text-[12.5px] leading-5 text-[#6C8073]" numberOfLines={3}>
-              {preview}
-            </Text>
+            <FormattedText
+              value={preview}
+              shownAbove={disease.scientificName}
+              className="mt-1 text-[12.5px] leading-5 text-[#6C8073]"
+              numberOfLines={3}
+            />
           </>
         ) : null}
 
@@ -256,7 +260,13 @@ function DiseaseCard({
   );
 }
 
-/** Full-size lightbox for a disease photo. Closes on the backdrop or the X - never on the image itself. */
+/**
+ * Full-size lightbox for a disease photo, with zoom: pinch to zoom in and
+ * out, drag to move around while zoomed, double-tap for a close-up and back.
+ * Closes on the X or the Android back button. (Same viewer as the photo on
+ * the disease detail screen; it uses gesture-handler + reanimated, so it
+ * works on Android - ScrollView's own zoom is iOS-only.)
+ */
 function ImagePreviewModal({
   disease,
   onClose,
@@ -264,29 +274,7 @@ function ImagePreviewModal({
   disease: Disease | null;
   onClose: () => void;
 }) {
-  const { width, height } = useWindowDimensions();
+  if (!disease) return null;
 
-  return (
-    <Modal visible={!!disease} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable onPress={onClose} className="flex-1 items-center justify-center bg-black/90 px-6">
-        {disease && (
-          <Pressable onPress={() => {}}>
-            <Image
-              source={diseaseImage(disease.classLabel)}
-              style={{ width: width - 48, height: height * 0.7 }}
-              resizeMode="contain"
-            />
-          </Pressable>
-        )}
-
-        <Pressable
-          onPress={onClose}
-          hitSlop={12}
-          className="absolute right-5 top-14 h-10 w-10 items-center justify-center rounded-full bg-white/15"
-        >
-          <Ionicons name="close" size={22} color="#fff" />
-        </Pressable>
-      </Pressable>
-    </Modal>
-  );
+  return <ZoomableImageModal visible source={diseaseImage(disease.classLabel)} onClose={onClose} />;
 }

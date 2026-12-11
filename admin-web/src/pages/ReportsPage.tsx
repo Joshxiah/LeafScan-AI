@@ -22,6 +22,7 @@ import * as agriculturistService from '../services/agriculturist.service';
 import { downloadExcel, todayStamp } from '../services/excel';
 import { useNotifications } from '../context/NotificationsContext';
 import { formatServiceArea } from '../utils/serviceArea';
+import { FormattedText } from '../components/FormattedText';
 import {
   RISK_NAME,
   STATUS_LABEL,
@@ -692,7 +693,7 @@ function ReportDetailModal({
                   Farmer's remarks
                 </h3>
                 <p className="mt-1 whitespace-pre-wrap rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
-                  {report.remarks}
+                  <FormattedText value={report.remarks} markup={false} />
                 </p>
               </div>
             )}
@@ -723,7 +724,7 @@ function ReportDetailModal({
 
               {report.caoMessage && (
                 <p className="mt-2 rounded-lg bg-blue-50 px-3 py-2 text-xs text-blue-800">
-                  Last message to farmer: “{report.caoMessage}”
+                  Last message to farmer: “<FormattedText value={report.caoMessage} markup={false} />”
                 </p>
               )}
 

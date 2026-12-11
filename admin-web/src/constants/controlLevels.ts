@@ -47,9 +47,17 @@ export const CONTROL_LEVELS: ControlLevelInfo[] = [
     level: 'chemical',
     step: 4,
     label: 'Chemical',
-    when: 'If it spreads - FPA-registered fungicide only; poisonous, follow the label',
+    when: 'If it spreads - FPA-registered fungicide only; poisonous, wear full PPE and follow the label; never mix pesticides',
     color: '#d64545',
     tint: '#fbeaea',
+  },
+  {
+    level: 'planning',
+    step: 5,
+    label: 'Long-term planning',
+    when: 'Plan ahead - crop insurance (PCIC)',
+    color: '#3b6fb6',
+    tint: '#e8f0fb',
   },
 ];
 

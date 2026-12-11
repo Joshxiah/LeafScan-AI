@@ -209,7 +209,7 @@ export async function classifyOnDevice(imageUri: string): Promise<OnDeviceVerdic
   const top = pickTopClass(scores, CLASS_LABELS);
 
   // The model's own "not corn" answer is the same outcome as the server's, so it is thrown
-  // the same way (ApiError 422 NOT_CORN): Preview shows the same <InvalidImageError> screen
+  // the same way (ApiError 422 NOT_CORN): the camera screen shows the same <InvalidImageError> screen
   // as for the colour check, and because this throws BEFORE the caller queues anything,
   // nothing is saved to the history or to the upload queue.
   if (top.classLabel === 'not_corn') {

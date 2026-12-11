@@ -108,22 +108,22 @@ WHERE tr.title = 'Resistant Varieties';
 
 UPDATE treatment_recommendations tr
 JOIN diseases d ON d.id = tr.disease_id AND d.class_label = 'southern_rust'
-SET tr.title_ceb = 'Pagbantay sa Uma',
+SET tr.title_ceb = 'Pag monitor sa uma',
     tr.recommendation_text_ceb = 'Susiha ang mga dahon matag semana panahon sa init ug umog nga panahon, kung kanus-a pinakapaspas mokaylap ang taya, ug tambali dayon sa dili pa moabot ang mga bukol sa ibabaw nga bahin sa tanom.'
 WHERE tr.title = 'Field Monitoring';
 
 -- ----- gray_leaf_spot -----
 UPDATE treatment_recommendations tr
 JOIN diseases d ON d.id = tr.disease_id AND d.class_label = 'gray_leaf_spot'
-SET tr.title_ceb = 'Pag-ilis-ilis sa Tanom',
-    tr.recommendation_text_ceb = 'Pag-ilis og tanom nga dili host, sama sa munggos o gamot nga tanom, sulod sa labing menos usa ka tuig - mabuhi ang fungus sa nahabiling tuod sa mais.',
+SET tr.title_ceb = 'Pag puli-puli sa tanom',
+    tr.recommendation_text_ceb = 'Pag puli-puli og tanom nga dili host, sama sa munggos o gamot nga tanom, sulod sa labing menos usa ka tuig - mabuhi ang fungus sa nahabiling tuod sa mais.',
     tr.preventive_measures_ceb = 'Likayi ang pagtanom og mais human sa mais sa samang uma sa sunod-sunod nga panahon.'
 WHERE tr.title = 'Crop Rotation' AND d.class_label = 'gray_leaf_spot';
 
 UPDATE treatment_recommendations tr
 JOIN diseases d ON d.id = tr.disease_id AND d.class_label = 'gray_leaf_spot'
 SET tr.title_ceb = 'Pagdumala sa Nahabiling Tanom',
-    tr.recommendation_text_ceb = 'Idaro o kuhaa ang nataptan nga mga salin sa tanom human sa ani aron makunhoran ang tinubdan sa spore para sa sunod nga tanom.'
+    tr.recommendation_text_ceb = 'Daruhon o kuhaa ang nataptan nga mga salin sa tanom human sa sanggi aron makunhoran ang tinubdan sa spore para sa sunod nga tanom.'
 WHERE tr.title = 'Residue Management';
 
 UPDATE treatment_recommendations tr
@@ -149,8 +149,8 @@ WHERE tr.title = 'Fungicide Application' AND d.class_label = 'northern_leaf_blig
 
 UPDATE treatment_recommendations tr
 JOIN diseases d ON d.id = tr.disease_id AND d.class_label = 'northern_leaf_blight'
-SET tr.title_ceb = 'Pag-ilis-ilis sa Tanom',
-    tr.recommendation_text_ceb = 'Pag-ilis og tanom nga dili host sa sunod nga panahon ug pilia ang mga barayti nga lig-on kung balik-balik ang pagkalaya.'
+SET tr.title_ceb = 'Pag puli-puli sa tanom',
+    tr.recommendation_text_ceb = 'Pag puli-puli og tanom nga dili host sa sunod nga panahon ug pilia ang mga barayti nga lig-on kung balik-balik ang pagkalaya.'
 WHERE tr.title = 'Crop Rotation' AND d.class_label = 'northern_leaf_blight';
 
 UPDATE treatment_recommendations tr

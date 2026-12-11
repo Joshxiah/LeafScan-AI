@@ -1,6 +1,6 @@
 /**
  * Round red badge with a warning icon, at the left of the red error boxes
- * (the Preview screen's upload error and <InvalidImageError>).
+ * (<ScanFailed> and <InvalidImageError>).
  */
 
 import { View } from 'react-native';
