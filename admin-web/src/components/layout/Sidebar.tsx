@@ -24,6 +24,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Users', path: '/farmers', icon: '👥' },
   { label: 'Agriculturists', path: '/agriculturists', icon: '🌾' },
   { label: 'Detections', path: '/detections', icon: '🔬' },
+  { label: 'Download Photos', path: '/photos', icon: '📥' },
   { label: 'Diseases', path: '/diseases', icon: '🌿' },
   { label: 'Recommendations', path: '/recommendations', icon: '💊' },
 ];

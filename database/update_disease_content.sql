@@ -187,8 +187,8 @@ JOIN (
     SELECT 4, 'southern_rust', 'chemical',
            'Fungicide Application',
            'Paggamit og Fungicide',
-           'If rust appears, spray early, before it spreads through the whole plant and before the corn is near maturity. Fungicides containing propiconazole, pyraclostrobin, picoxystrobin, azoxystrobin, trifloxystrobin, or prothioconazole can be used. Use only products registered by the FPA for rust on corn. Fungicides are poisonous: wear gloves and a mask, and follow the label.',
-           'Kung motungha ang taya, pag-ispray dayon, sa dili pa kini mokaylap sa tibuok tanom ug sa dili pa hapit mahinog ang mais. Mahimong gamiton ang fungicide nga adunay propiconazole, pyraclostrobin, picoxystrobin, azoxystrobin, trifloxystrobin, o prothioconazole. Gamita lang ang mga produkto nga rehistrado sa FPA alang sa taya sa mais. Peligroso ang fungicide: magsuot og guwantes ug mask, ug sunda ang label.'
+           'If rust appears, spray early, before it spreads through the whole plant and before the corn is near maturity. Fungicides containing propiconazole, pyraclostrobin, picoxystrobin, azoxystrobin, trifloxystrobin, or prothioconazole can be used. Use only products registered by the FPA for rust on corn. Fungicides are poisonous: follow the label.',
+           'Kung motungha ang taya, pag-ispray dayon, sa dili pa kini mokaylap sa tibuok tanom ug sa dili pa hapit mahinog ang mais. Mahimong gamiton ang fungicide nga adunay propiconazole, pyraclostrobin, picoxystrobin, azoxystrobin, trifloxystrobin, o prothioconazole. Gamita lang ang mga produkto nga rehistrado sa FPA alang sa taya sa mais. Peligroso ang fungicide: sunda ang label.'
     UNION ALL
     SELECT 5, 'southern_rust', 'planning',
            'Crop Insurance (PCIC)',

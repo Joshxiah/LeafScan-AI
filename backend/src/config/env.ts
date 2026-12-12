@@ -125,6 +125,18 @@ export const env = {
     maxSizeMb: Number(optionalEnv('MAX_UPLOAD_SIZE_MB', '5')),
   },
 
+  // ---------- Photo export (admin "Download Photos") ----------
+  // Most photos one ZIP may hold. A bigger selection is refused with a
+  // message asking the CAO to narrow the filters (or download one
+  // disease at a time). Raise it in backend/.env once you know the
+  // server and the office's connection cope with larger downloads.
+  photoExport: {
+    maxPhotos: (() => {
+      const value = Math.floor(Number(optionalEnv('PHOTO_EXPORT_MAX_PHOTOS', '2000')));
+      return Number.isFinite(value) && value > 0 ? value : 2000;
+    })(),
+  },
+
   // ---------- AI service (used in Phase 13) ----------
   // 127.0.0.1 rather than "localhost": Node may resolve localhost to
   // IPv6 (::1) while uvicorn listens on IPv4 only.

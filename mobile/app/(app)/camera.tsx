@@ -399,29 +399,10 @@ export default function CameraScreen() {
             </Pressable>
           </View>
 
-          {/* ---------- Corn-only note + photo tips ----------
-              A small overlay, moved here from the old Scan screen: this is where the
-              farmer now picks (camera or gallery) and frames the leaf, so it is the
-              one place every farmer sees the corn-only note. The note is information,
-              not an error, so it is amber with an "i" (red is for real errors). */}
+          {/* ---------- Photo tips ----------
+              The "corn leaves only" note that used to sit above these was removed
+              from the camera at the user's request (2026-12-12). */}
           <View className="mx-5 mt-3 overflow-hidden rounded-2xl" pointerEvents="none">
-            <View className="flex-row items-start bg-[#FFF6E0] px-4 py-2.5">
-              <Ionicons
-                name="information-circle"
-                size={16}
-                color="#9A6B00"
-                style={{ marginTop: 1 }}
-              />
-              <View className="ml-2 flex-1">
-                <Text className="text-[12.5px] font-bold text-[#7A5600]">
-                  {t.scan.cornOnlyTitle}
-                </Text>
-                <Text className="text-[12px] leading-4 text-[#7A5600]">
-                  {t.scan.cornOnlyBody}
-                </Text>
-              </View>
-            </View>
-
             <View className="bg-black/55 px-4 py-3">
               {PHOTO_TIPS.map(({ key, icon }, index) => (
                 <View key={key} className={`flex-row items-center ${index > 0 ? 'mt-1.5' : ''}`}>

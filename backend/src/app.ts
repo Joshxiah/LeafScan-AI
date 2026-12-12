@@ -24,6 +24,7 @@ import reportRoutes from './routes/report.routes';
 import farmerRoutes from './routes/farmer.routes';
 import agriculturistRoutes from './routes/agriculturist.routes';
 import notificationRoutes from './routes/notification.routes';
+import photoExportRoutes from './routes/photoExport.routes';
 import healthRoutes from './routes/health.routes';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler';
 import { authenticateAsset } from './middleware/auth.middleware';
@@ -107,6 +108,7 @@ app.use('/api/reports', reportRoutes);
 app.use('/api/farmers', farmerRoutes);
 app.use('/api/agriculturists', agriculturistRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/photo-export', photoExportRoutes);
 
 // ============================================================
 // ERROR HANDLING - must be registered LAST

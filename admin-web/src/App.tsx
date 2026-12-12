@@ -23,6 +23,7 @@ import { ReportsPage } from './pages/ReportsPage';
 import { FarmersPage } from './pages/FarmersPage';
 import { AgriculturistsPage } from './pages/AgriculturistsPage';
 import { DetectionsPage } from './pages/DetectionsPage';
+import { PhotosPage } from './pages/PhotosPage';
 import { DiseasesPage } from './pages/DiseasesPage';
 import { RecommendationsPage } from './pages/RecommendationsPage';
 import { ProfilePage } from './pages/ProfilePage';
@@ -77,6 +78,15 @@ function App() {
             element={
               <ProtectedRoute>
                 <DetectionsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/photos"
+            element={
+              <ProtectedRoute>
+                <PhotosPage />
               </ProtectedRoute>
             }
           />
