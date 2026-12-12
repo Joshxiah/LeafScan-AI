@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { BARANGAYS } from '../constants/barangays';
 import { ApiError } from './ApiError';
+import { findBrandName } from './brandNames';
 
 /**
  * An agriculturist's service area: every barangay they cover, each one
@@ -450,30 +451,96 @@ export const updateDiseaseSchema = z.object({
 /** How severe an infection each treatment is meant for - see database/update_disease_content.sql. */
 const controlLevelSchema = z.enum(['prevention', 'cultural', 'monitoring', 'chemical', 'planning']);
 
-/** The CAO adding a treatment recommendation for a disease. */
-export const createRecommendationSchema = z.object({
-  diseaseId: z.number().int().positive(),
-  title: z.string().trim().min(2, 'Title must be at least 2 characters').max(150),
-  recommendationText: z
-    .string()
-    .trim()
-    .min(2, 'Recommendation text is required')
-    .max(4000),
-  applicationMethod: z.string().trim().max(4000).optional().or(z.literal('')),
-  preventiveMeasures: z.string().trim().max(4000).optional().or(z.literal('')),
-  controlLevel: controlLevelSchema.nullable().optional(),
-  isActive: z.boolean().optional(),
-});
+/**
+ * Free-text Cebuano twin of an English field. Optional everywhere: ''
+ * (or null) means "no Cebuano text", which the database stores as NULL
+ * and the mobile app answers with the English text. It is only ever
+ * what the admin typed - nothing here translates anything.
+ */
+const cebuanoText = (max: number) =>
+  z.string().trim().max(max).nullable().optional();
 
-/** The CAO editing an existing recommendation. */
-export const updateRecommendationSchema = z.object({
-  title: z.string().trim().min(2).max(150).optional(),
-  recommendationText: z.string().trim().min(2).max(4000).optional(),
-  applicationMethod: z.string().trim().max(4000).optional().or(z.literal('')),
-  preventiveMeasures: z.string().trim().max(4000).optional().or(z.literal('')),
-  controlLevel: controlLevelSchema.nullable().optional(),
-  isActive: z.boolean().optional(),
-});
+/** ApiError.code sent when a treatment names a pesticide brand. */
+export const BRAND_NAME_NOT_ALLOWED = 'BRAND_NAME_NOT_ALLOWED';
+
+/** Every free-text field of a recommendation, with how it is named in an error. */
+const RECOMMENDATION_TEXT_FIELDS = [
+  ['title', 'the title'],
+  ['recommendationText', 'the recommendation text'],
+  ['applicationMethod', 'the application method'],
+  ['preventiveMeasures', 'the preventive measures'],
+  ['titleCeb', 'the Cebuano title'],
+  ['recommendationTextCeb', 'the Cebuano recommendation text'],
+  ['applicationMethodCeb', 'the Cebuano application method'],
+  ['preventiveMeasuresCeb', 'the Cebuano preventive measures'],
+] as const;
+
+/**
+ * Content rule: treatments name ACTIVE INGREDIENTS only, never pesticide
+ * brand names - in English and in Cebuano alike. Reports the first brand
+ * found, naming the field, so the admin knows what to fix.
+ */
+function rejectBrandNames(
+  data: Partial<Record<(typeof RECOMMENDATION_TEXT_FIELDS)[number][0], string | null>>,
+  ctx: { addIssue: (issue: { code: 'custom'; message: string; params: { code: string } }) => void }
+): void {
+  for (const [field, label] of RECOMMENDATION_TEXT_FIELDS) {
+    const brand = findBrandName(data[field]);
+    if (brand) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `"${brand}" is a brand name, found in ${label}. Name the active ingredient only - never a brand or trade name.`,
+        params: { code: BRAND_NAME_NOT_ALLOWED },
+      });
+      return;
+    }
+  }
+}
+
+/**
+ * The CAO adding a treatment recommendation for a disease. The English
+ * title and text are required (the English app and the table need them);
+ * every Cebuano field is optional.
+ */
+export const createRecommendationSchema = z
+  .object({
+    diseaseId: z.number().int().positive(),
+    title: z.string().trim().min(2, 'Title must be at least 2 characters').max(150),
+    recommendationText: z
+      .string()
+      .trim()
+      .min(2, 'Recommendation text is required')
+      .max(4000),
+    applicationMethod: z.string().trim().max(4000).optional().or(z.literal('')),
+    preventiveMeasures: z.string().trim().max(4000).optional().or(z.literal('')),
+    titleCeb: cebuanoText(150),
+    recommendationTextCeb: cebuanoText(4000),
+    applicationMethodCeb: cebuanoText(4000),
+    preventiveMeasuresCeb: cebuanoText(4000),
+    controlLevel: controlLevelSchema.nullable().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .superRefine(rejectBrandNames);
+
+/**
+ * The CAO editing an existing recommendation. A field that is left out
+ * is not touched, and English and Cebuano are saved independently (see
+ * utils/recommendationUpdate.ts).
+ */
+export const updateRecommendationSchema = z
+  .object({
+    title: z.string().trim().min(2).max(150).optional(),
+    recommendationText: z.string().trim().min(2).max(4000).optional(),
+    applicationMethod: z.string().trim().max(4000).optional().or(z.literal('')),
+    preventiveMeasures: z.string().trim().max(4000).optional().or(z.literal('')),
+    titleCeb: cebuanoText(150),
+    recommendationTextCeb: cebuanoText(4000),
+    applicationMethodCeb: cebuanoText(4000),
+    preventiveMeasuresCeb: cebuanoText(4000),
+    controlLevel: controlLevelSchema.nullable().optional(),
+    isActive: z.boolean().optional(),
+  })
+  .superRefine(rejectBrandNames);
 
 /**
  * When a leaf was actually scanned. A scan queued offline reaches the

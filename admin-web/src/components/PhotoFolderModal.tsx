@@ -81,7 +81,10 @@ function describeFilters(filters: PhotoFilters): string {
   else parts.push('All dates');
 
   parts.push(filters.barangay ? `Barangay: ${filters.barangay}` : 'All barangays');
-  parts.push(`Min confidence ${filters.minConfidence}% (unreviewed photos)`);
+  // Min confidence is optional: say nothing about it unless it is set.
+  if (filters.minConfidence !== undefined) {
+    parts.push(`Min confidence ${filters.minConfidence}% (unreviewed photos)`);
+  }
   if (filters.reportedOnly) parts.push('Only photos attached to a CAO report');
 
   return parts.join(' · ');

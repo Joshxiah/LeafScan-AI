@@ -20,7 +20,7 @@ import { pool } from '../config/database';
 import { env } from '../config/env';
 import {
   EXPORT_CLASSES,
-  findExportClass,
+  formatIds,
   hasPhotoExtension,
   mapLimit,
   paginate,
@@ -31,6 +31,7 @@ import {
   type ExportFilters,
   type ReviewStatus,
 } from '../utils/photoExport';
+import * as detectionService from './detection.service';
 
 /** Absolute path to backend/uploads - the same folder the upload middleware writes to. */
 const UPLOAD_DIRECTORY = path.resolve(__dirname, '../../', env.upload.dir);
@@ -45,12 +46,19 @@ export interface ExportPhoto {
   barangay: string | null;
   detectedAt: Date;
   confidence: number;
+  /** detections.predicted_class exactly as stored (may be a typo / other casing). */
   aiPredictedClass: string;
+  /** The model's prediction as a class_label: the normalized class if it is one of the 4, else the stored text. */
+  modelClass: string;
+  /** Display name of modelClass, or null if it is not one of the 4. */
+  modelLabel: string | null;
   reviewStatus: ReviewStatus;
   /** A CAO reviewer confirmed or corrected this photo. */
   reviewed: boolean;
-  /** Only for a corrected photo: the class the model first predicted (a class_label). */
-  originalPrediction: string | null;
+  /** The class_label a reviewer settled on (the corrected one if it was changed); null if not reviewed. */
+  reviewedLabel: string | null;
+  /** The Detections page counts this scan as healthy (its disease row is a healthy class). */
+  detectionsHealthy: boolean;
   modelVersion: string | null;
   /** The photo's FINAL label = its folder: a class_label, one of the 4. */
   bucketKey: string;
@@ -73,19 +81,27 @@ interface ScanRow extends RowDataPacket {
   model_version: string | null;
   detected_at: Date;
   barangay: string | null;
+  /** class_label of the scan's disease row (detections.disease_id) - what the Detections page goes by. */
+  disease_class: string | null;
+  disease_is_healthy: number | null;
 }
 
-/** 'YYYY-MM-DD' of the day after `day` (UTC), so "to" can be an exclusive upper bound. */
-function nextDay(day: string): string {
-  return new Date(Date.parse(day) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+/** A detection that could not be filed in any of the 4 folders. */
+export interface UnmappedScan {
+  scanId: number;
+  /** The label as stored (the model's, or the reviewer's correction). */
+  label: string | null;
+  reason: string;
 }
 
 /** What the export contains under a set of filters. */
 export interface ExportSelection {
   /** The photos that go in the export, each filed in its folder. */
   photos: ExportPhoto[];
-  /** Photos that match the date / barangay / report filters but are NOT exported (rule 3 of decideExport). */
-  leftOut: number;
+  /** Unreviewed photos hidden by the optional Min confidence filter. 0 when that filter is not set. */
+  hiddenByConfidence: number;
+  /** Detections whose label is none of the 4 classes: in NO folder, listed in the server log. */
+  unmapped: UnmappedScan[];
 }
 
 /**
@@ -93,24 +109,29 @@ export interface ExportSelection {
  * folder viewer, every ZIP and metadata.csv all start here, so their
  * numbers always agree:
  *
- *   photos.length + leftOut = every photo matching from / to / barangay /
- *   reportedOnly (one file counted once).
+ *   photos.length + hiddenByConfidence + unmapped.length = every detection
+ *   matching from / to / barangay / reportedOnly.
  *
- * Which photos are included is decided by decideExport() (utils/photoExport.ts).
+ * The rows are the Detections page's own: the same FROM / JOINs and the same
+ * date and barangay conditions as listDetections() (detection.service.ts),
+ * so with the same filters both pages see the same detections. Every
+ * detection is ONE entry - nothing is merged or skipped here.
+ *
+ * Which folder each one goes in is decided by decideExport() (utils/photoExport.ts).
  */
 export async function selectExportPhotos(filters: ExportFilters): Promise<ExportSelection> {
   const conditions: string[] = [];
   const params: (string | number)[] = [];
 
-  // Same UTC-day meaning as DATE(d.detected_at) on the Detections page
-  // (the DB session is UTC, see config/database.ts), written so an index can be used.
+  // These three conditions are copied from listDetections() on purpose
+  // (same date column, same DATE() test, same barangay expression).
   if (filters.from) {
-    conditions.push('d.detected_at >= ?');
+    conditions.push('DATE(d.detected_at) >= ?');
     params.push(filters.from);
   }
   if (filters.to) {
-    conditions.push('d.detected_at < ?');
-    params.push(nextDay(filters.to));
+    conditions.push('DATE(d.detected_at) <= ?');
+    params.push(filters.to);
   }
   if (filters.barangay) {
     conditions.push('COALESCE(f.barangay, f.address) = ?');
@@ -128,33 +149,29 @@ export async function selectExportPhotos(filters: ExportFilters): Promise<Export
   }
   const where = conditions.length ? `WHERE ${conditions.join(' AND ')}` : '';
 
+  // Same FROM as SELECT_DETECTION / the counters in listDetections():
+  // JOIN users, disease via disease_id, farmer via the user.
   const [rows] = await pool.query<ScanRow[]>(
     `SELECT
        d.id, d.user_id, d.image_path, d.predicted_class, d.confidence_score,
        d.review_status, d.corrected_class, d.model_version, d.detected_at,
-       COALESCE(f.barangay, f.address) AS barangay
+       COALESCE(f.barangay, f.address) AS barangay,
+       dis.class_label AS disease_class,
+       dis.is_healthy AS disease_is_healthy
      FROM detections d
-     LEFT JOIN farmers f ON f.user_id = d.user_id
+     JOIN users u ON u.id = d.user_id
+     LEFT JOIN diseases dis ON dis.id = d.disease_id
+     LEFT JOIN farmers f ON f.user_id = u.id
      ${where}
      ORDER BY d.detected_at DESC, d.id DESC`,
     params
   );
 
-  // One photo file = one entry. A retried scan upload can leave two rows
-  // pointing at the same file; exporting both would put a duplicate image
-  // in the training set. The newest row wins (rows are newest-first).
-  const seenFiles = new Set<string>();
-  const unique = rows.filter((row) => {
-    const fileName = path.basename(row.image_path);
-    if (seenFiles.has(fileName)) return false;
-    seenFiles.add(fileName);
-    return true;
-  });
-
-  const { included, leftOut } = partitionScans(
-    unique.map((row) => ({
+  const { included, hiddenByConfidence, unmapped } = partitionScans(
+    rows.map((row) => ({
       row,
       predictedClass: row.predicted_class,
+      diseaseClass: row.disease_class,
       reviewStatus: row.review_status,
       correctedClass: row.corrected_class,
       confidence: Number(row.confidence_score),
@@ -164,28 +181,40 @@ export async function selectExportPhotos(filters: ExportFilters): Promise<Export
 
   const photos = included.map(({ scan: { row }, decision }): ExportPhoto => {
     const { exportClass } = decision;
+    const confidence = Number(row.confidence_score);
     return {
       scanId: row.id,
       farmerId: row.user_id,
       barangay: row.barangay,
       detectedAt: row.detected_at,
-      confidence: row.confidence_score,
+      confidence,
       aiPredictedClass: row.predicted_class,
+      modelClass: decision.modelClass?.key ?? row.predicted_class,
+      modelLabel: decision.modelClass?.label ?? null,
       reviewStatus: row.review_status,
       reviewed: decision.reviewed,
-      originalPrediction: decision.originalPrediction,
+      reviewedLabel: decision.reviewedClass?.key ?? null,
+      detectionsHealthy: row.disease_is_healthy === 1,
       modelVersion: row.model_version,
       bucketKey: exportClass.key,
       bucketLabel: exportClass.label,
       folder: exportClass.folder,
-      fileName: photoFileName(row.detected_at, row.id, row.confidence_score, row.image_path),
+      fileName: photoFileName(row.detected_at, row.id, confidence, row.image_path),
       imagePath: row.image_path,
       // basename() makes it impossible for a stored value to point outside uploads/.
       absolutePath: path.resolve(UPLOAD_DIRECTORY, path.basename(row.image_path)),
     };
   });
 
-  return { photos, leftOut };
+  return {
+    photos,
+    hiddenByConfidence,
+    unmapped: unmapped.map(({ scan: { row }, reason }) => ({
+      scanId: row.id,
+      label: row.review_status === 'corrected' ? row.corrected_class : row.predicted_class,
+      reason,
+    })),
+  };
 }
 
 // ------------------------------------------------------------
@@ -226,19 +255,69 @@ export interface PhotoSummary {
   /** Photos in the 4 folders (= what "Download All" contains). */
   total: number;
   totalBytes: number;
+  /** Detections in the folders whose photo FILE is gone from the server (still counted above, skipped in the ZIP). */
   missing: number;
-  /** Photos matching the filters that are NOT exported (unreviewed below minConfidence, or no usable label). */
-  leftOut: number;
+  /** Unreviewed photos hidden by the optional Min confidence filter. Always 0 when that filter is not set. */
+  hiddenByConfidence: number;
+  /** Detections whose label is none of the 4 classes: they are in NO folder. */
+  unmapped: number;
+  /** The first few scan ids of `unmapped`, for the page to show (the server log has them all). */
+  unmappedIds: number[];
+  /** Detections filed in a different healthy / disease group than the Detections page counts them in. */
+  countedDifferently: number;
+  /**
+   * What the Detections page shows for the same From / To / Barangay (via
+   * listDetections itself). null when "only photos attached to a CAO
+   * report" is on, because Detections has no such filter.
+   */
+  detections: { total: number; healthy: number; diseased: number } | null;
   /** The per-ZIP photo cap (PHOTO_EXPORT_MAX_PHOTOS). */
   maxPhotos: number;
-  /** The "Min confidence" that was applied to unreviewed photos. */
-  minConfidence: number;
+  /** The optional Min confidence that was applied to unreviewed photos; null = not set. */
+  minConfidence: number | null;
   /** Always exactly the 4 folders, in the same order, even when one is empty. */
   groups: PhotoGroup[];
 }
 
+/** The key of the healthy folder. */
+const HEALTHY_KEY = 'healthy';
+
+/** How many unmapped scan ids the summary carries to the page. */
+const UNMAPPED_IDS_IN_SUMMARY = 10;
+
+/**
+ * The last list logged for each kind of problem, so the same unchanged
+ * list is not printed again on every filter change on the page.
+ */
+const lastLogged = new Map<string, string>();
+
+/** Prints a warning for `ids` unless this exact list was the last one printed for `kind`. */
+function warnOnChange(kind: string, ids: readonly number[], message: () => string): void {
+  if (ids.length === 0) {
+    lastLogged.delete(kind);
+    return;
+  }
+  const signature = ids.join(',');
+  if (lastLogged.get(kind) === signature) return;
+  lastLogged.set(kind, signature);
+  console.warn(`[photo-export] ${message()}`);
+}
+
+/** What the Detections page shows for the same From / To / Barangay: its own function, its own SQL. */
+async function detectionPageCounts(filters: ExportFilters): Promise<PhotoSummary['detections']> {
+  if (filters.reportedOnly) return null;
+  const result = await detectionService.listDetections({
+    from: filters.from,
+    to: filters.to,
+    barangay: filters.barangay,
+    page: 1,
+    pageSize: 1,
+  });
+  return { total: result.total, healthy: result.healthyTotal, diseased: result.diseasedTotal };
+}
+
 export async function buildSummary(filters: ExportFilters): Promise<PhotoSummary> {
-  const { photos, leftOut } = await selectExportPhotos(filters);
+  const { photos, hiddenByConfidence, unmapped } = await selectExportPhotos(filters);
   const checks = await mapLimit(photos, STAT_CONCURRENCY, problemWithFile);
 
   const groups = new Map<string, PhotoGroup>(
@@ -264,13 +343,51 @@ export async function buildSummary(filters: ExportFilters): Promise<PhotoSummary
 
   const list = [...groups.values()];
 
+  // Nothing is dropped quietly: each of these is counted on the page AND
+  // listed here with the scan ids, so a missing file, an unreadable label
+  // and a filter are never confused with each other.
+  const missingIds = photos.filter((_, index) => checks[index].problem).map((photo) => photo.scanId);
+  warnOnChange(
+    'missing-files',
+    missingIds,
+    () => `${missingIds.length} detection(s) have no photo file on the server (still counted, skipped in ZIPs): scan IDs ${formatIds(missingIds)}`
+  );
+
+  const unmappedIds = unmapped.map((scan) => scan.scanId);
+  warnOnChange(
+    'unmapped-labels',
+    unmappedIds,
+    () =>
+      `${unmapped.length} detection(s) have a label that is not one of the 4 classes and are in NO folder: ` +
+      unmapped
+        .slice(0, 100)
+        .map((scan) => `#${scan.scanId} ${JSON.stringify(scan.label)}`)
+        .join(', ') +
+      (unmapped.length > 100 ? ` (+${unmapped.length - 100} more)` : '')
+  );
+
+  const differentIds = photos
+    .filter((photo) => (photo.bucketKey === HEALTHY_KEY) !== photo.detectionsHealthy)
+    .map((photo) => photo.scanId);
+  warnOnChange(
+    'counted-differently',
+    differentIds,
+    () =>
+      `${differentIds.length} detection(s) are filed in a different healthy / disease group than the Detections page counts them in ` +
+      `(a reviewer changed the label, or the scan's disease link is missing): scan IDs ${formatIds(differentIds)}`
+  );
+
   return {
     total: photos.length,
     totalBytes: list.reduce((sum, group) => sum + group.bytes, 0),
     missing: list.reduce((sum, group) => sum + group.missing, 0),
-    leftOut,
+    hiddenByConfidence,
+    unmapped: unmapped.length,
+    unmappedIds: unmappedIds.slice(0, UNMAPPED_IDS_IN_SUMMARY),
+    countedDifferently: differentIds.length,
+    detections: await detectionPageCounts(filters),
     maxPhotos: env.photoExport.maxPhotos,
-    minConfidence: filters.minConfidence,
+    minConfidence: filters.minConfidence ?? null,
     groups: list,
   };
 }
@@ -319,7 +436,8 @@ export interface FolderPage {
   limit: number;
   totalPages: number;
   hasMore: boolean;
-  minConfidence: number;
+  /** The optional Min confidence applied to unreviewed photos; null = not set. */
+  minConfidence: number | null;
   photos: FolderPhoto[];
 }
 
@@ -357,16 +475,15 @@ export async function buildFolderPage(
     fileName: photo.fileName,
     label: photo.bucketLabel,
     classLabel: photo.bucketKey,
-    predictedLabel: findExportClass(photo.aiPredictedClass)?.label ?? null,
+    predictedLabel: photo.modelLabel,
     predictedClass: photo.aiPredictedClass,
     confidence: photo.confidence,
     detectedAt: photo.detectedAt.toISOString(),
     barangay: photo.barangay,
     farmerId: photo.farmerId,
     reviewStatus: photo.reviewStatus,
-    correctedFrom: photo.originalPrediction
-      ? (findExportClass(photo.originalPrediction)?.label ?? photo.originalPrediction)
-      : null,
+    correctedFrom:
+      photo.reviewStatus === 'corrected' ? (photo.modelLabel ?? photo.aiPredictedClass) : null,
     fileAvailable: checks[index].problem === null,
   }));
 
@@ -379,7 +496,7 @@ export async function buildFolderPage(
     limit: slice.limit,
     totalPages: slice.totalPages,
     hasMore: slice.hasMore,
-    minConfidence: filters.minConfidence,
+    minConfidence: filters.minConfidence ?? null,
     photos,
   };
 }
@@ -425,8 +542,13 @@ const CSV_HEADERS = [
   'farmer_id',
   'model_version',
   // Appended last so anything that reads this file by column position keeps working.
+  //  confidence_percent (above) is the model's confidence; these say whether a
+  //  human checked the photo and what the model first said, so low-confidence
+  //  photos can be filtered out later (when retraining) without being left
+  //  out of the download.
   'reviewed',
   'original_prediction',
+  'reviewed_label',
 ];
 
 function metadataCsv(photos: ExportPhoto[]): string {
@@ -446,7 +568,8 @@ function metadataCsv(photos: ExportPhoto[]): string {
       photo.farmerId,
       photo.modelVersion,
       photo.reviewed ? 'yes' : 'no',
-      photo.originalPrediction,
+      photo.modelClass,
+      photo.reviewedLabel,
     ])
   );
 }
@@ -493,6 +616,14 @@ export async function streamExportZip(
     if (problem) missing.push({ photo, problem });
     else present.push(photo);
   });
+
+  if (missing.length > 0) {
+    const ids = missing.map(({ photo }) => photo.scanId);
+    console.warn(
+      `[photo-export] ZIP "${downloadName}": ${ids.length} detection(s) have no photo file on the server ` +
+        `and are skipped (listed in missing_files.txt): scan IDs ${formatIds(ids)}`
+    );
+  }
 
   // JPEG/PNG/WEBP are already compressed: "store" skips deflate, which
   // would burn CPU on the VPS for ~0% saving.

@@ -21,6 +21,11 @@ export interface RecommendationPayload {
   recommendationText?: string;
   applicationMethod?: string;
   preventiveMeasures?: string;
+  /** Cebuano twins. Only what the admin typed; '' clears one (the app then shows English). */
+  titleCeb?: string;
+  recommendationTextCeb?: string;
+  applicationMethodCeb?: string;
+  preventiveMeasuresCeb?: string;
   controlLevel?: ControlLevel | null;
   isActive?: boolean;
 }

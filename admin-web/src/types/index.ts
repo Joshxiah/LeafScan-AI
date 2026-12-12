@@ -420,6 +420,11 @@ export interface RecommendationSummary {
   recommendationText: string;
   applicationMethod: string | null;
   preventiveMeasures: string | null;
+  /** Cebuano twins of the four fields above; null = not translated yet. */
+  titleCeb: string | null;
+  recommendationTextCeb: string | null;
+  applicationMethodCeb: string | null;
+  preventiveMeasuresCeb: string | null;
   controlLevel: ControlLevel | null;
   isActive: boolean;
   createdAt: string;

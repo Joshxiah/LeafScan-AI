@@ -21,9 +21,12 @@ function parseDisease(value: unknown): string {
 
 /**
  * GET /api/photo-export/summary?from=&to=&barangay=&minConfidence=&reportedOnly=
- * Admin only. Photo count + size for each of the 4 disease folders, plus how
- * many photos were left out, for the page to show before anything is downloaded.
- * `minConfidence` (default 70) applies to unreviewed photos only.
+ * Admin only. Photo count + size for each of the 4 disease folders, for the
+ * page to show before anything is downloaded, plus what the Detections page
+ * shows for the same filters, and anything that is NOT in a folder (hidden
+ * by the optional `minConfidence`, or a label that is none of the 4 classes).
+ * `minConfidence` is optional (blank = every detection is included); when
+ * set it hides UNREVIEWED photos below it - reviewed photos always stay.
  */
 export async function getSummary(req: Request, res: Response): Promise<void> {
   const filters = parseExportFilters(req.query);

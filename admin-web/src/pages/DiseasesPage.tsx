@@ -12,6 +12,12 @@
  * Tapping "Diseases" shows the classes first, as a compact grid;
  * picking one then shows only that disease's full detail, mirroring
  * the same select-then-drill-in flow as the Recommendations page.
+ *
+ * The English / Cebuano toggle (saved, shared with the Recommendations
+ * page) shows the same text the mobile app shows in Cebuano. It is a
+ * read-only view: a field with no Cebuano saved shows the English text
+ * greyed out with a "No Cebuano translation yet" badge. Editing stays
+ * in English; the disease name and scientific name are never translated.
  */
 
 import { useEffect, useState } from 'react';
@@ -21,8 +27,11 @@ import { ApiError } from '../services/api';
 import * as diseaseService from '../services/disease.service';
 import { ControlLevelBadge } from '../components/ControlLevelBadge';
 import { FormattedText } from '../components/FormattedText';
+import { LanguageToggle } from '../components/LanguageToggle';
 import { PpeWarning } from '../components/PpeWarning';
 import { SciName } from '../components/SciName';
+import { useContentLanguage, type ContentLang } from '../hooks/useContentLanguage';
+import { localizedText, type LocalizedText } from '../utils/localizedText';
 import { RISK_NAME, type DiseaseInfo, type RiskLevel } from '../types';
 
 const RISK_LEVELS: RiskLevel[] = ['none', 'low', 'moderate', 'high'];
@@ -32,6 +41,9 @@ export function DiseasesPage() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [lang] = useContentLanguage();
+  /** The same list as the app gets in Cebuano; loaded when the toggle is on Cebuano. */
+  const [cebDiseases, setCebDiseases] = useState<DiseaseInfo[] | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -56,31 +68,52 @@ export function DiseasesPage() {
     };
   }, []);
 
+  useEffect(() => {
+    if (lang !== 'ceb') return;
+    let isMounted = true;
+    diseaseService
+      .listDiseases('ceb')
+      .then((data) => {
+        if (isMounted) setCebDiseases(data);
+      })
+      .catch(() => {
+        if (isMounted) setCebDiseases(null);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [lang]);
+
   const selectedDisease = diseases?.find((d) => d.id === selectedId) ?? null;
+  const selectedCeb = cebDiseases?.find((d) => d.id === selectedId) ?? null;
 
   function applyUpdate(updated: DiseaseInfo) {
     setDiseases((list) =>
       list ? list.map((d) => (d.id === updated.id ? updated : d)) : list
     );
+    setCebDiseases(null);
     setIsEditing(false);
   }
 
   return (
     <AdminLayout title="Diseases">
-      {selectedDisease ? (
-        <button
-          type="button"
-          onClick={() => {
-            setSelectedId(null);
-            setIsEditing(false);
-          }}
-          className="text-sm font-medium text-leaf-700 hover:underline"
-        >
-          ← Back to diseases
-        </button>
-      ) : (
-        <p className="text-sm text-gray-500">Select a disease to view its details.</p>
-      )}
+      <div className="flex items-center justify-between">
+        {selectedDisease ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedId(null);
+              setIsEditing(false);
+            }}
+            className="text-sm font-medium text-leaf-700 hover:underline"
+          >
+            ← Back to diseases
+          </button>
+        ) : (
+          <p className="text-sm text-gray-500">Select a disease to view its details.</p>
+        )}
+        <LanguageToggle />
+      </div>
 
       {errorMessage && (
         <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
@@ -103,7 +136,12 @@ export function DiseasesPage() {
               onSaved={applyUpdate}
             />
           ) : (
-            <DiseaseCard disease={selectedDisease} onEdit={() => setIsEditing(true)} />
+            <DiseaseCard
+              disease={selectedDisease}
+              cebuano={selectedCeb}
+              lang={lang}
+              onEdit={() => setIsEditing(true)}
+            />
           )}
         </div>
       )}
@@ -152,7 +190,47 @@ function DiseaseSelector({
   );
 }
 
-function DiseaseCard({ disease, onEdit }: { disease: DiseaseInfo; onEdit: () => void }) {
+/** Small amber tag for text that has no Cebuano saved yet (the English is shown instead). */
+function MissingCebuano() {
+  return (
+    <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 align-middle text-[10px] font-medium not-italic text-amber-800">
+      No Cebuano translation yet
+    </span>
+  );
+}
+
+/**
+ * The server answers lang=ceb with English wherever no Cebuano is saved,
+ * so a Cebuano value identical to the English one means "not translated".
+ */
+const cebuanoOf = (english: string | null, fromServer: string | null | undefined) =>
+  fromServer && fromServer !== english ? fromServer : null;
+
+function DiseaseCard({
+  disease,
+  cebuano,
+  lang,
+  onEdit,
+}: {
+  disease: DiseaseInfo;
+  cebuano: DiseaseInfo | null;
+  lang: ContentLang;
+  onEdit: () => void;
+}) {
+  // Until the Cebuano list has arrived, keep showing English.
+  const showing: ContentLang = lang === 'ceb' && cebuano ? 'ceb' : 'en';
+  const description = localizedText(
+    disease.description,
+    cebuanoOf(disease.description, cebuano?.description),
+    showing
+  );
+  const symptoms = localizedText(
+    disease.symptoms,
+    cebuanoOf(disease.symptoms, cebuano?.symptoms),
+    showing
+  );
+  const dim = (field: LocalizedText) => (field.fallback ? 'italic text-gray-400' : '');
+
   return (
     <section
       id={disease.classLabel}
@@ -165,13 +243,21 @@ function DiseaseCard({ disease, onEdit }: { disease: DiseaseInfo; onEdit: () => 
             Healthy class
           </span>
         )}
-        <button
-          type="button"
-          onClick={onEdit}
-          className="ml-auto rounded-lg border border-gray-200 px-3 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100"
-        >
-          Edit
-        </button>
+        {lang === 'en' ? (
+          <button
+            type="button"
+            onClick={onEdit}
+            className="ml-auto rounded-lg border border-gray-200 px-3 py-1 text-xs font-medium text-gray-600 hover:bg-gray-100"
+          >
+            Edit
+          </button>
+        ) : (
+          <span className="ml-auto text-xs text-gray-400">
+            {cebuano
+              ? 'Cebuano view - read only. Switch to English to edit.'
+              : 'Loading Cebuano text…'}
+          </span>
+        )}
       </div>
 
       {disease.scientificName && (
@@ -179,16 +265,18 @@ function DiseaseCard({ disease, onEdit }: { disease: DiseaseInfo; onEdit: () => 
           (<SciName value={disease.scientificName} />)
         </p>
       )}
-      {disease.description && (
-        <p className="mt-3 whitespace-pre-line text-sm text-gray-700">
-          <FormattedText value={disease.description} shownAbove={disease.scientificName} />
+      {description.text && (
+        <p className={`mt-3 whitespace-pre-line text-sm text-gray-700 ${dim(description)}`}>
+          <FormattedText value={description.text} shownAbove={disease.scientificName} />
+          {description.fallback && <MissingCebuano />}
         </p>
       )}
-      {disease.symptoms && (
+      {symptoms.text && (
         <div className="mt-3">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-400">Symptoms</h3>
-          <p className="mt-1 whitespace-pre-line text-sm text-gray-700">
-            <FormattedText value={disease.symptoms} shownAbove={disease.scientificName} />
+          <p className={`mt-1 whitespace-pre-line text-sm text-gray-700 ${dim(symptoms)}`}>
+            <FormattedText value={symptoms.text} shownAbove={disease.scientificName} />
+            {symptoms.fallback && <MissingCebuano />}
           </p>
         </div>
       )}
@@ -201,19 +289,32 @@ function DiseaseCard({ disease, onEdit }: { disease: DiseaseInfo; onEdit: () => 
           <p className="mt-1 text-sm text-gray-400">None published for this class yet.</p>
         ) : (
           <ul className="mt-2 space-y-1.5">
-            {disease.treatments.map((treatment) => (
-              <li key={treatment.id} className="text-sm text-gray-700">
-                <span className="font-medium text-gray-900">
-                  <FormattedText value={treatment.title} shownAbove={disease.scientificName} />
-                </span>{' '}
-                <ControlLevelBadge level={treatment.controlLevel} /> —{' '}
-                <FormattedText
-                  value={treatment.recommendationText}
-                  shownAbove={disease.scientificName}
-                />
-                {treatment.controlLevel === 'chemical' && <PpeWarning />}
-              </li>
-            ))}
+            {disease.treatments.map((treatment) => {
+              const ceb = cebuano?.treatments.find((t) => t.id === treatment.id);
+              const title = localizedText(
+                treatment.title,
+                cebuanoOf(treatment.title, ceb?.title),
+                showing
+              );
+              const text = localizedText(
+                treatment.recommendationText,
+                cebuanoOf(treatment.recommendationText, ceb?.recommendationText),
+                showing
+              );
+              return (
+                <li key={treatment.id} className="text-sm text-gray-700">
+                  <span className={`font-medium text-gray-900 ${dim(title)}`}>
+                    <FormattedText value={title.text} shownAbove={disease.scientificName} />
+                  </span>{' '}
+                  <ControlLevelBadge level={treatment.controlLevel} lang={showing} /> —{' '}
+                  <span className={dim(text)}>
+                    <FormattedText value={text.text} shownAbove={disease.scientificName} />
+                  </span>
+                  {(title.fallback || text.fallback) && <MissingCebuano />}
+                  {treatment.controlLevel === 'chemical' && <PpeWarning lang={showing} />}
+                </li>
+              );
+            })}
           </ul>
         )}
         <p className="mt-2 text-xs text-gray-400">

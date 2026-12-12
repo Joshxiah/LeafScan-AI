@@ -11,9 +11,9 @@ import { ApiError } from './ApiError';
 import {
   csvCell,
   decideExport,
-  DEFAULT_MIN_CONFIDENCE,
   EXPORT_CLASSES,
   findExportClass,
+  formatIds,
   hasPhotoExtension,
   mapLimit,
   paginate,
@@ -68,86 +68,155 @@ describe('EXPORT_CLASSES', () => {
   });
 });
 
+describe('findExportClass: labels are matched forgivingly', () => {
+  test('any case / spacing / separator of a class_label, display name or folder name', () => {
+    for (const spelling of [
+      'gray_leaf_spot',
+      'Gray Leaf Spot',
+      'GRAY-LEAF-SPOT',
+      '  gray leaf spot  ',
+      'Gray_Leaf_Spot',
+      'grayleafspot',
+    ]) {
+      assert.equal(findExportClass(spelling)?.key, 'gray_leaf_spot', JSON.stringify(spelling));
+    }
+    for (const spelling of ['healthy', 'Healthy', 'HEALTHY', 'Healthy Corn Leaf', 'healthy_corn_leaf']) {
+      assert.equal(findExportClass(spelling)?.key, 'healthy', JSON.stringify(spelling));
+    }
+    for (const spelling of ['southern_rust', 'Southern Rust', 'southern-rust']) {
+      assert.equal(findExportClass(spelling)?.key, 'southern_rust', JSON.stringify(spelling));
+    }
+    for (const spelling of ['northern_leaf_blight', 'Northern Leaf Blight', 'northern leaf  blight']) {
+      assert.equal(findExportClass(spelling)?.key, 'northern_leaf_blight', JSON.stringify(spelling));
+    }
+  });
+
+  test('the old name of Southern Rust still maps (scans saved before the rename migration)', () => {
+    assert.equal(findExportClass('common_rust')?.key, 'southern_rust');
+    assert.equal(findExportClass('Common Rust')?.key, 'southern_rust');
+  });
+
+  test('look-alikes and partial names are NOT matched (no guessing)', () => {
+    for (const text of ['unhealthy', 'gray leaf', 'rust', 'blight', 'leaf spot', 'not_corn', 'corn', 'x']) {
+      assert.equal(findExportClass(text), undefined, text);
+    }
+  });
+});
+
 describe('decideExport', () => {
-  // Rule 1: a CAO-reviewed photo is always included, in its final label's folder.
-  test('rule 1: a confirmed photo is included whatever its confidence', () => {
-    const decision = decideExport(scan({ reviewStatus: 'confirmed', confidence: 12 }), 70);
-    assert.equal(decision?.exportClass.key, 'southern_rust');
-    assert.equal(decision?.reviewed, true);
-    assert.equal(decision?.originalPrediction, null);
+  // ---- final label: reviewed label wins, otherwise the model's, any confidence ----
+  test('an unreviewed photo goes under the model\'s label whatever its confidence (no Min confidence set)', () => {
+    for (const confidence of [0, 12, 69.99, 70, 99.9]) {
+      const outcome = decideExport(scan({ confidence }));
+      assert.equal(outcome.status, 'included', String(confidence));
+      if (outcome.status === 'included') {
+        assert.equal(outcome.exportClass.key, 'southern_rust');
+        assert.equal(outcome.reviewed, false);
+        assert.equal(outcome.reviewedClass, null);
+        assert.equal(outcome.modelClass?.key, 'southern_rust');
+      }
+    }
   });
 
-  test('rule 1: a corrected photo goes in the CORRECTED folder, whatever its confidence', () => {
-    const decision = decideExport(
-      scan({ reviewStatus: 'corrected', correctedClass: 'gray_leaf_spot', confidence: 5 }),
-      70
+  test('a confirmed photo goes under its label; it counts as reviewed', () => {
+    const outcome = decideExport(scan({ reviewStatus: 'confirmed', confidence: 12 }));
+    assert.equal(outcome.status, 'included');
+    if (outcome.status === 'included') {
+      assert.equal(outcome.exportClass.key, 'southern_rust');
+      assert.equal(outcome.reviewed, true);
+      assert.equal(outcome.reviewedClass?.key, 'southern_rust');
+    }
+  });
+
+  test('a corrected photo goes in the CORRECTED folder; the model\'s class is kept as modelClass', () => {
+    const outcome = decideExport(
+      scan({ reviewStatus: 'corrected', correctedClass: 'gray_leaf_spot', confidence: 5 })
     );
-    assert.equal(decision?.exportClass.key, 'gray_leaf_spot');
-    assert.equal(decision?.exportClass.folder, 'Gray_Leaf_Spot');
-    assert.equal(decision?.reviewed, true);
-    assert.equal(decision?.originalPrediction, 'southern_rust');
-  });
-
-  test('rule 1: Min confidence never affects a reviewed photo, even at 100', () => {
-    assert.ok(decideExport(scan({ reviewStatus: 'confirmed', confidence: 1 }), 100));
-    assert.ok(
-      decideExport(scan({ reviewStatus: 'corrected', correctedClass: 'healthy', confidence: 1 }), 100)
-    );
-  });
-
-  test('a corrected photo with no usable corrected class is left out (not filed under the class the reviewer rejected)', () => {
-    assert.equal(decideExport(scan({ reviewStatus: 'corrected', correctedClass: null }), 70), null);
-    assert.equal(decideExport(scan({ reviewStatus: 'corrected', correctedClass: '' }), 70), null);
-    assert.equal(
-      decideExport(scan({ reviewStatus: 'corrected', correctedClass: 'not_corn' }), 70),
-      null
-    );
-  });
-
-  test('a reviewed photo whose final label is not one of the 4 is left out', () => {
-    assert.equal(decideExport(scan({ reviewStatus: 'confirmed', predictedClass: 'not_corn' }), 70), null);
-    assert.equal(decideExport(scan({ reviewStatus: 'confirmed', predictedClass: null }), 70), null);
+    assert.equal(outcome.status, 'included');
+    if (outcome.status === 'included') {
+      assert.equal(outcome.exportClass.folder, 'Gray_Leaf_Spot');
+      assert.equal(outcome.reviewed, true);
+      assert.equal(outcome.reviewedClass?.key, 'gray_leaf_spot');
+      assert.equal(outcome.modelClass?.key, 'southern_rust');
+    }
   });
 
   test('a stale correctedClass is ignored unless the status is "corrected"', () => {
     for (const reviewStatus of ['unreviewed', 'confirmed'] as const) {
-      const decision = decideExport(scan({ reviewStatus, correctedClass: 'gray_leaf_spot' }), 70);
-      assert.equal(decision?.exportClass.key, 'southern_rust', reviewStatus);
-      assert.equal(decision?.originalPrediction, null, reviewStatus);
+      const outcome = decideExport(scan({ reviewStatus, correctedClass: 'gray_leaf_spot' }));
+      assert.equal(outcome.status === 'included' && outcome.exportClass.key, 'southern_rust', reviewStatus);
     }
   });
 
-  // Rule 2: an unreviewed photo needs one of the 4 classes AND confidence >= Min confidence.
-  test('rule 2: a confident unreviewed photo goes under the model\'s label', () => {
-    const decision = decideExport(scan(), 70);
-    assert.equal(decision?.exportClass.key, 'southern_rust');
-    assert.equal(decision?.reviewed, false);
-    assert.equal(decision?.originalPrediction, null);
+  // ---- messy labels are normalized, never silently dropped ----
+  test('a label in another spelling is normalized to the right class', () => {
+    const outcome = decideExport(scan({ predictedClass: 'Gray Leaf Spot' }));
+    assert.equal(outcome.status === 'included' && outcome.exportClass.key, 'gray_leaf_spot');
+
+    const corrected = decideExport(scan({ reviewStatus: 'corrected', correctedClass: 'HEALTHY CORN LEAF' }));
+    assert.equal(corrected.status === 'included' && corrected.exportClass.key, 'healthy');
   });
 
-  test('rule 2: exactly at Min confidence is included; just below is left out', () => {
-    assert.ok(decideExport(scan({ confidence: 70 }), 70));
-    assert.equal(decideExport(scan({ confidence: 69.99 }), 70), null);
+  test('an unreadable model label falls back to the scan\'s disease (the link the Detections page uses)', () => {
+    const outcome = decideExport(scan({ predictedClass: 'gray leaf spot??', diseaseClass: 'gray_leaf_spot' }));
+    assert.equal(outcome.status === 'included' && outcome.exportClass.key, 'gray_leaf_spot');
   });
 
-  test('rule 2: the limit is whatever Min confidence says', () => {
-    assert.ok(decideExport(scan({ confidence: 50 }), 50));
-    assert.equal(decideExport(scan({ confidence: 50 }), 51), null);
-    assert.ok(decideExport(scan({ confidence: 1 }), 0));
+  test('the model label wins over the disease link when both are readable', () => {
+    const outcome = decideExport(scan({ predictedClass: 'southern_rust', diseaseClass: 'healthy' }));
+    assert.equal(outcome.status === 'included' && outcome.exportClass.key, 'southern_rust');
   });
 
-  test('rule 2: an unreviewed photo with no usable label is left out even at 99%', () => {
-    assert.equal(decideExport(scan({ predictedClass: 'not_corn', confidence: 99 }), 70), null);
-    assert.equal(decideExport(scan({ predictedClass: null, confidence: 99 }), 70), null);
+  test('a label that is none of the 4 is UNMAPPED (reported, never filed under a guess), at any confidence', () => {
+    for (const predictedClass of ['not_corn', 'mystery', '', null]) {
+      for (const confidence of [1, 99]) {
+        const outcome = decideExport(scan({ predictedClass, confidence }));
+        assert.equal(outcome.status, 'unmapped', `${predictedClass} @ ${confidence}`);
+        if (outcome.status === 'unmapped') assert.match(outcome.reason, /not one of the 4 classes/);
+      }
+    }
   });
 
-  test('a missing / NaN confidence is left out, never let in', () => {
-    assert.equal(decideExport(scan({ confidence: Number.NaN }), 0), null);
+  test('a reviewed photo whose final label is none of the 4 is unmapped too', () => {
+    assert.equal(decideExport(scan({ reviewStatus: 'confirmed', predictedClass: 'not_corn' })).status, 'unmapped');
+  });
+
+  test('a correction that is not a class is UNMAPPED, not filed under the class the reviewer rejected', () => {
+    for (const correctedClass of [null, '', 'not_corn', 'bogus']) {
+      const outcome = decideExport(scan({ reviewStatus: 'corrected', correctedClass, diseaseClass: 'southern_rust' }));
+      assert.equal(outcome.status, 'unmapped', String(correctedClass));
+      if (outcome.status === 'unmapped') assert.match(outcome.reason, /corrected class/);
+    }
+  });
+
+  // ---- the optional Min confidence filter ----
+  test('Min confidence: an unreviewed photo below it is hidden; exactly at it is included', () => {
+    assert.equal(decideExport(scan({ confidence: 69.99 }), 70).status, 'hidden');
+    assert.equal(decideExport(scan({ confidence: 70 }), 70).status, 'included');
+    assert.equal(decideExport(scan({ confidence: 1 }), 0).status, 'included');
+    assert.equal(decideExport(scan({ confidence: 50 }), 51).status, 'hidden');
+  });
+
+  test('Min confidence never hides a reviewed photo, even at 100', () => {
+    assert.equal(decideExport(scan({ reviewStatus: 'confirmed', confidence: 1 }), 100).status, 'included');
+    assert.equal(
+      decideExport(scan({ reviewStatus: 'corrected', correctedClass: 'healthy', confidence: 1 }), 100).status,
+      'included'
+    );
+  });
+
+  test('a missing / NaN confidence is hidden by the filter, never let through it; with no filter it stays in', () => {
+    assert.equal(decideExport(scan({ confidence: Number.NaN }), 0).status, 'hidden');
+    assert.equal(decideExport(scan({ confidence: Number.NaN })).status, 'included');
+  });
+
+  test('an unmapped label is reported as unmapped even when the filter would also hide it', () => {
+    assert.equal(decideExport(scan({ predictedClass: 'mystery', confidence: 10 }), 70).status, 'unmapped');
   });
 });
 
 describe('partitionScans', () => {
-  const classes = ['southern_rust', 'healthy', 'not_corn', null];
+  const classes = ['southern_rust', 'Healthy Corn Leaf', 'not_corn', null];
   const statuses = ['unreviewed', 'confirmed', 'corrected'] as const;
   const corrections = [null, 'gray_leaf_spot', 'bogus'];
   const confidences = [0, 35, 69.99, 70, 99.5];
@@ -163,9 +232,9 @@ describe('partitionScans', () => {
     }
   }
 
-  test('the 4 folders plus the left-out count always equal the number of scans', () => {
-    for (const minConfidence of [0, 35, 70, 99.5, 100]) {
-      const { included, leftOut } = partitionScans(everyScan, minConfidence);
+  test('folders + hidden + unmapped always add up to the number of scans, and only the 4 folders exist', () => {
+    for (const minConfidence of [undefined, 0, 35, 70, 99.5, 100]) {
+      const { included, hiddenByConfidence, unmapped } = partitionScans(everyScan, minConfidence);
 
       const perFolder = new Map<string, number>(EXPORT_CLASSES.map((c) => [c.key, 0]));
       for (const { decision } of included) {
@@ -174,33 +243,60 @@ describe('partitionScans', () => {
 
       assert.equal(perFolder.size, 4, `min ${minConfidence}: only the 4 folders exist`);
       const inFolders = [...perFolder.values()].reduce((a, b) => a + b, 0);
-      assert.equal(inFolders + leftOut, everyScan.length, `min ${minConfidence}`);
       assert.equal(inFolders, included.length, `min ${minConfidence}`);
+      assert.equal(inFolders + hiddenByConfidence + unmapped.length, everyScan.length, `min ${minConfidence}`);
+    }
+  });
+
+  test('with no Min confidence NOTHING is hidden: every scan with a readable label is in a folder', () => {
+    const { included, hiddenByConfidence, unmapped } = partitionScans(everyScan);
+    assert.equal(hiddenByConfidence, 0);
+    assert.equal(included.length, everyScan.length - unmapped.length);
+    // a scan is unmapped exactly when its FINAL label is not one of the 4
+    for (const { scan: item } of unmapped) {
+      const finalLabel = item.reviewStatus === 'corrected' ? item.correctedClass : item.predictedClass;
+      assert.equal(findExportClass(finalLabel), undefined);
     }
   });
 
   test('is exactly decideExport applied to each scan (one shared rule)', () => {
-    const { included, leftOut } = partitionScans(everyScan, 70);
-    const expected = everyScan.filter((s) => decideExport(s, 70) !== null);
+    const { included } = partitionScans(everyScan, 70);
+    const expected = everyScan.filter((s) => decideExport(s, 70).status === 'included');
     assert.deepEqual(
       included.map((item) => item.scan),
       expected
     );
-    assert.equal(leftOut, everyScan.length - expected.length);
   });
 
-  test('raising Min confidence only ever removes UNREVIEWED photos', () => {
-    const reviewedIncluded = (min: number) =>
+  test('raising Min confidence only ever hides UNREVIEWED photos', () => {
+    const reviewedIncluded = (min?: number) =>
       partitionScans(everyScan, min).included.filter((i) => i.decision.reviewed).length;
-    assert.equal(reviewedIncluded(0), reviewedIncluded(100));
+    assert.equal(reviewedIncluded(undefined), reviewedIncluded(100));
 
-    const total = (min: number) => partitionScans(everyScan, min).included.length;
-    assert.ok(total(0) > total(70));
+    const total = (min?: number) => partitionScans(everyScan, min).included.length;
+    assert.ok(total(undefined) > total(70));
     assert.ok(total(70) > total(100));
   });
 
+  test('the folder totals are the same however the scans are ordered (so ZIPs and the table agree)', () => {
+    const count = (scans: ScanForExport[]) =>
+      partitionScans(scans, 70).included.reduce<Record<string, number>>((acc, { decision }) => {
+        acc[decision.exportClass.key] = (acc[decision.exportClass.key] ?? 0) + 1;
+        return acc;
+      }, {});
+    assert.deepEqual(count(everyScan), count([...everyScan].reverse()));
+  });
+
   test('an empty list', () => {
-    assert.deepEqual(partitionScans([], 70), { included: [], leftOut: 0 });
+    assert.deepEqual(partitionScans([], 70), { included: [], hiddenByConfidence: 0, unmapped: [] });
+  });
+});
+
+describe('formatIds', () => {
+  test('lists ids, capping the list', () => {
+    assert.equal(formatIds([]), '');
+    assert.equal(formatIds([4, 8, 15]), '4, 8, 15');
+    assert.equal(formatIds([1, 2, 3, 4, 5], 3), '1, 2, 3 (+2 more)');
   });
 });
 
@@ -265,15 +361,14 @@ describe('csv', () => {
 });
 
 describe('parseExportFilters', () => {
-  test('nothing given: defaults', () => {
+  test('nothing given: no filters at all - Min confidence is NOT set, so nothing is hidden', () => {
     assert.deepEqual(parseExportFilters({}), {
       from: undefined,
       to: undefined,
       barangay: undefined,
-      minConfidence: DEFAULT_MIN_CONFIDENCE,
+      minConfidence: undefined,
       reportedOnly: false,
     });
-    assert.equal(DEFAULT_MIN_CONFIDENCE, 70);
   });
 
   test('reads every filter, and blank strings mean "not set"', () => {
@@ -293,9 +388,9 @@ describe('parseExportFilters', () => {
     assert.equal(parseExportFilters({ from: '', barangay: '  ', minConfidence: '' }).from, undefined);
     assert.equal(parseExportFilters({ minConfidence: '0' }).minConfidence, 0);
     assert.equal(parseExportFilters({ minConfidence: '100' }).minConfidence, 100);
-    assert.equal(parseExportFilters({ minConfidence: '' }).minConfidence, 70);
+    assert.equal(parseExportFilters({ minConfidence: '' }).minConfidence, undefined);
     // The old second field ("Low-confidence limit", ?threshold=) is gone: ignored, not an error.
-    assert.equal(parseExportFilters({ threshold: '10' }).minConfidence, 70);
+    assert.equal(parseExportFilters({ threshold: '10' }).minConfidence, undefined);
     assert.equal(parseExportFilters({ reportedOnly: '1' }).reportedOnly, true);
     assert.equal(parseExportFilters({ reportedOnly: 'no' }).reportedOnly, false);
   });

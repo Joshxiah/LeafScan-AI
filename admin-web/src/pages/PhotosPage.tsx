@@ -27,8 +27,8 @@ import {
   type PhotoSummary,
 } from '../services/photoExport.service';
 
-/** Default "Min confidence" (%). Matches the server's default. */
-const DEFAULT_MIN_CONFIDENCE = '70';
+/** "Min confidence" starts EMPTY ("Any"): with no filters every detection is listed. */
+const DEFAULT_MIN_CONFIDENCE = '';
 
 const INPUT =
   'rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700 focus:border-leaf-500 focus:outline-none';
@@ -36,26 +36,29 @@ const INPUT =
 /** How long the button keeps saying "Starting download…" - the browser takes over after that. */
 const STARTING_MS = 3500;
 
-/** '0'..'100' -> number; blank or anything else -> null (invalid). */
-function parsePercent(text: string): number | null {
-  if (text.trim() === '') return null;
+/**
+ * '0'..'100' -> that number; blank -> undefined (not set = "Any");
+ * anything else -> null (invalid).
+ */
+function parseOptionalPercent(text: string): number | undefined | null {
+  if (text.trim() === '') return undefined;
   const value = Number(text);
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
 }
 
 /**
- * The Detections page showing the photos this page leaves out: the same
+ * The Detections page showing the photos Min confidence hides: the same
  * dates and barangay, scans no CAO reviewer has checked yet, with confidence
  * below Min confidence. (The "attached to a CAO report" box is not a
  * Detections filter, so it is not carried over.)
  */
-function leftOutDetectionsLink(filters: PhotoFilters | null): string {
+function hiddenDetectionsLink(filters: PhotoFilters | null): string {
   const params = new URLSearchParams();
   if (filters?.from) params.set('from', filters.from);
   if (filters?.to) params.set('to', filters.to);
   if (filters?.barangay) params.set('barangay', filters.barangay);
   params.set('review', 'unreviewed');
-  if (filters) params.set('confidenceBelow', String(filters.minConfidence));
+  if (filters?.minConfidence !== undefined) params.set('confidenceBelow', String(filters.minConfidence));
   return `/detections?${params}`;
 }
 
@@ -104,13 +107,14 @@ export function PhotosPage() {
       .catch(() => setBarangays([]));
   }, []);
 
-  const minConfidence = parsePercent(minConfidenceText);
+  // undefined = left empty ("Any"), null = something that is not a 0-100 number.
+  const minConfidence = parseOptionalPercent(minConfidenceText);
   const dateOrderBad = !!from && !!to && from > to;
 
   const inputProblem: string | null = dateOrderBad
     ? '"From" is after "To".'
     : minConfidence === null
-      ? 'Min confidence must be a number from 0 to 100.'
+      ? 'Min confidence must be a number from 0 to 100, or empty for Any.'
       : null;
 
   const validFilters = useMemo<PhotoFilters | null>(() => {
@@ -127,7 +131,7 @@ export function PhotosPage() {
   // null while an input is invalid, so nothing is requested with bad values.
   const filters = dateOrderBad ? null : validFilters;
 
-  const detectionsLink = leftOutDetectionsLink(filters);
+  const hiddenLink = hiddenDetectionsLink(filters);
 
   // Reload the counts whenever the filters change (a short pause lets
   // someone finish typing a number first). `cancelled` drops the answer
@@ -223,9 +227,11 @@ export function PhotosPage() {
     <AdminLayout title="Download Photos">
       <div className="mx-auto max-w-5xl">
         <p className="text-sm text-gray-500">
-          Photos farmers captured in the app, sorted into one folder per disease. Each ZIP also has a{' '}
-          <span className="font-medium text-gray-700">metadata.csv</span> (scan, disease, confidence, date,
-          barangay, farmer ID). Use it to retrain the model or for documentation.
+          Every photo farmers captured in the app, sorted into one folder per disease. Each ZIP also has a{' '}
+          <span className="font-medium text-gray-700">metadata.csv</span> (scan, disease, confidence, reviewed
+          yes/no, reviewed label, original prediction, date, barangay, farmer ID). Use it to retrain the model
+          or for documentation - low-confidence photos can be filtered out there later, so none has to be
+          removed from the download.
         </p>
 
         {/* ---------- Filters ---------- */}
@@ -276,6 +282,7 @@ export function PhotosPage() {
                 min={0}
                 max={100}
                 inputMode="decimal"
+                placeholder="Any"
                 value={minConfidenceText}
                 onChange={(e) => setMinConfidenceText(e.target.value)}
                 className={`${INPUT} mt-1 block w-28`}
@@ -304,10 +311,14 @@ export function PhotosPage() {
           </div>
 
           <p className="mt-3 text-xs text-gray-400">
-            <span className="font-medium text-gray-500">Min confidence</span> applies only to photos no CAO
-            reviewer has checked yet: they are included only if the model was at least this sure. Photos a
-            reviewer confirmed or corrected are always included, under their final label (the corrected one, if
-            it was changed).
+            Every detection goes in exactly one folder, under its final label: the CAO reviewer's (the corrected
+            one, if it was changed), otherwise the model's prediction, whatever its confidence.{' '}
+            <span className="font-medium text-gray-500">From, To and Barangay</span> work exactly like on the
+            Detections page, so the same filters give the same counts.{' '}
+            <span className="font-medium text-gray-500">Min confidence</span> is optional: leave it empty
+            (&ldquo;Any&rdquo;) to include everything. If you type a number, photos the model was less sure
+            about are hidden, unless a CAO reviewer already confirmed or corrected them, and the page shows how
+            many were hidden.
           </p>
 
           {inputProblem && <p className="mt-2 text-sm text-red-600">{inputProblem}</p>}
@@ -336,9 +347,29 @@ export function PhotosPage() {
 
         {!!summary && summary.missing > 0 && (
           <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            {plural(summary.missing, 'photo')} {summary.missing === 1 ? 'is' : 'are'} on record but the image
-            file is missing on the server. {summary.missing === 1 ? 'It is' : 'They are'} skipped and listed
-            in missing_files.txt inside the ZIP.
+            {plural(summary.missing, 'detection')} {summary.missing === 1 ? 'has' : 'have'} no photo file on
+            the server. {summary.missing === 1 ? 'It is' : 'They are'} still counted in the folders (so the
+            totals match Detections) but cannot be put in a ZIP; the ZIP lists{' '}
+            {summary.missing === 1 ? 'it' : 'them'} in missing_files.txt and the server log has the IDs.
+          </div>
+        )}
+
+        {!!summary && summary.unmapped > 0 && (
+          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            {plural(summary.unmapped, 'detection')} {summary.unmapped === 1 ? 'has' : 'have'} a label that is
+            not one of the 4 classes, so {summary.unmapped === 1 ? 'it is' : 'they are'} in no folder (scan{' '}
+            {summary.unmappedIds.map((id) => `#${id}`).join(', ')}
+            {summary.unmapped > summary.unmappedIds.length ? ', …' : ''}). The server log has the labels and
+            reasons - please check {summary.unmapped === 1 ? 'it' : 'them'}.
+          </div>
+        )}
+
+        {!!summary && summary.countedDifferently > 0 && (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            {plural(summary.countedDifferently, 'detection')} {summary.countedDifferently === 1 ? 'was' : 'were'}{' '}
+            re-labelled by a CAO reviewer between healthy and disease. {summary.countedDifferently === 1 ? 'It is' : 'They are'}{' '}
+            filed under the reviewed label here, but the Detections counters still use the model&apos;s
+            prediction, so the two pages differ by that much.
           </div>
         )}
 
@@ -361,17 +392,33 @@ export function PhotosPage() {
               <span className="text-gray-400">—</span>
             )}
 
-            {!isLoading && !!summary && summary.leftOut > 0 && (
+            {/* Only when the optional Min confidence actually hid something. */}
+            {!isLoading && !!summary && summary.hiddenByConfidence > 0 && (
               <p className="mt-1 text-xs text-gray-400">
-                {plural(summary.leftOut, 'photo')} left out (unreviewed below {summary.minConfidence}% or no
-                usable label). Review {summary.leftOut === 1 ? 'it' : 'them'} in{' '}
+                {plural(summary.hiddenByConfidence, 'photo')} hidden by Min confidence
+                {summary.minConfidence !== null ? ` (${summary.minConfidence}%)` : ''}. Clear that box to include{' '}
+                {summary.hiddenByConfidence === 1 ? 'it' : 'them'}, or review {summary.hiddenByConfidence === 1 ? 'it' : 'them'} in{' '}
                 <Link
-                  to={detectionsLink}
+                  to={hiddenLink}
                   className="font-medium text-leaf-700 underline underline-offset-2 hover:text-leaf-800"
                 >
                   Detections
-                </Link>{' '}
-                to include {summary.leftOut === 1 ? 'it' : 'them'}.
+                </Link>
+                .
+              </p>
+            )}
+
+            {/* The Detections page's own numbers for the same dates / barangay, to compare at a glance. */}
+            {!isLoading && !!summary && !!summary.detections && (
+              <p className="mt-1 text-xs text-gray-400">
+                Detections page, same dates and barangay:{' '}
+                {plural(summary.detections.total, 'scan')} ({summary.detections.diseased.toLocaleString('en-US')}{' '}
+                disease, {summary.detections.healthy.toLocaleString('en-US')} healthy)
+                {summary.detections.total === summary.total &&
+                summary.hiddenByConfidence === 0 &&
+                summary.unmapped === 0 ? (
+                  <span className="ml-1 font-medium text-leaf-700">· matches</span>
+                ) : null}
               </p>
             )}
           </div>

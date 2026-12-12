@@ -7,11 +7,18 @@
  */
 
 import { api } from './api';
+import type { ContentLang } from '../hooks/useContentLanguage';
 import type { DiseaseInfo, RiskLevel } from '../types';
 
-/** GET /api/diseases - every disease class with its active treatments. */
-export async function listDiseases(): Promise<DiseaseInfo[]> {
-  const result = await api.get<{ diseases: DiseaseInfo[] }>('/diseases');
+/**
+ * GET /api/diseases - every disease class with its active treatments.
+ * `lang` 'ceb' asks for the Cebuano text (what the mobile app gets),
+ * which the server fills with English wherever no Cebuano is saved.
+ */
+export async function listDiseases(lang: ContentLang = 'en'): Promise<DiseaseInfo[]> {
+  const result = await api.get<{ diseases: DiseaseInfo[] }>(
+    lang === 'ceb' ? '/diseases?lang=ceb' : '/diseases'
+  );
   return result.diseases;
 }
 

@@ -18,8 +18,11 @@ export interface PhotoFilters {
   from?: string;
   to?: string;
   barangay?: string;
-  /** Unreviewed photos below this confidence (0-100) are left out. Reviewed photos ignore it. */
-  minConfidence: number;
+  /**
+   * OPTIONAL. When set (0-100), unreviewed photos below it are hidden;
+   * reviewed photos always stay. Leave it out for "Any" - every detection.
+   */
+  minConfidence?: number;
   /** Only photos a farmer attached to a CAO report. */
   reportedOnly: boolean;
 }
@@ -41,13 +44,25 @@ export interface PhotoSummary {
   /** Photos in the 4 folders (what "Download All" contains). */
   total: number;
   totalBytes: number;
+  /** Detections in the folders whose photo FILE is gone from the server (counted in the folders, skipped in the ZIP). */
   missing: number;
-  /** Photos matching the filters that are NOT in any folder (unreviewed below minConfidence, or no usable label). */
-  leftOut: number;
+  /** Unreviewed photos hidden by the optional Min confidence. Always 0 when that filter is empty. */
+  hiddenByConfidence: number;
+  /** Detections whose label is none of the 4 classes: in NO folder (the server log lists them). */
+  unmapped: number;
+  /** The first few scan ids of `unmapped`. */
+  unmappedIds: number[];
+  /** Detections filed in a different healthy / disease group than the Detections page counts them in (CAO re-labelled them). */
+  countedDifferently: number;
+  /**
+   * What the Detections page shows for the same From / To / Barangay.
+   * null when "only photos attached to a CAO report" is on (Detections has no such filter).
+   */
+  detections: { total: number; healthy: number; diseased: number } | null;
   /** Most photos one ZIP may hold (set on the server). */
   maxPhotos: number;
-  /** The Min confidence the server applied to unreviewed photos. */
-  minConfidence: number;
+  /** The Min confidence the server applied to unreviewed photos; null = not set ("Any"). */
+  minConfidence: number | null;
   /** Always the same 4 folders, even when one is empty. */
   groups: PhotoGroup[];
 }
@@ -57,7 +72,8 @@ function filterParams(filters: PhotoFilters): URLSearchParams {
   if (filters.from) params.set('from', filters.from);
   if (filters.to) params.set('to', filters.to);
   if (filters.barangay) params.set('barangay', filters.barangay);
-  params.set('minConfidence', String(filters.minConfidence));
+  // Empty = "Any": the parameter is not sent at all.
+  if (filters.minConfidence !== undefined) params.set('minConfidence', String(filters.minConfidence));
   if (filters.reportedOnly) params.set('reportedOnly', '1');
   return params;
 }
@@ -106,7 +122,8 @@ export interface FolderPage {
   limit: number;
   totalPages: number;
   hasMore: boolean;
-  minConfidence: number;
+  /** The optional Min confidence applied to unreviewed photos; null = not set. */
+  minConfidence: number | null;
   photos: FolderPhoto[];
 }
 

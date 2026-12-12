@@ -10,6 +10,13 @@
  * The mobile app shows the ACTIVE ones after a diagnosis (via GET
  * /api/diseases); inactive ones are hidden there but stay visible on
  * this page so they can be brought back.
+ *
+ * Every recommendation is ONE record holding English and Cebuano text.
+ * The English / Cebuano toggle (saved, shared with the Diseases page)
+ * chooses which language the cards show; the add / edit form shows both
+ * side by side. Cebuano is only ever what an admin typed - nothing is
+ * translated automatically - and saving one language never changes the
+ * other. Deactivate / Delete act on the whole record.
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -20,9 +27,13 @@ import * as recommendationService from '../services/recommendation.service';
 import * as diseaseService from '../services/disease.service';
 import { ControlLevelBadge } from '../components/ControlLevelBadge';
 import { FormattedText } from '../components/FormattedText';
+import { LanguageToggle } from '../components/LanguageToggle';
 import { PpeWarning } from '../components/PpeWarning';
 import { SciName } from '../components/SciName';
 import { CONTROL_LEVELS } from '../constants/controlLevels';
+import { useContentLanguage, type ContentLang } from '../hooks/useContentLanguage';
+import type { RecommendationPayload } from '../services/recommendation.service';
+import { localizedText, translationStatus } from '../utils/localizedText';
 import type { ControlLevel, DiseaseInfo, RecommendationSummary } from '../types';
 
 export function RecommendationsPage() {
@@ -30,6 +41,7 @@ export function RecommendationsPage() {
   const [diseases, setDiseases] = useState<DiseaseInfo[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const [lang] = useContentLanguage();
   const [selectedDiseaseId, setSelectedDiseaseId] = useState<number | null>(null);
   const [editing, setEditing] = useState<RecommendationSummary | null>(null);
   const [isCreating, setIsCreating] = useState(false);
@@ -81,13 +93,16 @@ export function RecommendationsPage() {
         ) : (
           <p className="text-sm text-gray-500">Select a disease to view its recommendations.</p>
         )}
-        <button
-          type="button"
-          onClick={() => setIsCreating(true)}
-          className="rounded-lg bg-leaf-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-leaf-700"
-        >
-          + Add Recommendation
-        </button>
+        <div className="flex items-center gap-3">
+          <LanguageToggle />
+          <button
+            type="button"
+            onClick={() => setIsCreating(true)}
+            className="rounded-lg bg-leaf-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-leaf-700"
+          >
+            + Add Recommendation
+          </button>
+        </div>
       </div>
 
       {/* ---------- Control-level legend ---------- */}
@@ -144,6 +159,7 @@ export function RecommendationsPage() {
                 <RecommendationCard
                   key={rec.id}
                   rec={rec}
+                  lang={lang}
                   onEdit={() => setEditing(rec)}
                   onChanged={load}
                 />
@@ -226,10 +242,12 @@ function DiseaseSelector({
 
 function RecommendationCard({
   rec,
+  lang,
   onEdit,
   onChanged,
 }: {
   rec: RecommendationSummary;
+  lang: ContentLang;
   onEdit: () => void;
   onChanged: () => void;
 }) {
@@ -250,6 +268,23 @@ function RecommendationCard({
     }
   }
 
+  // Each field in the chosen language. In Cebuano, a field with no
+  // Cebuano text shows the English one, greyed out - what the app does.
+  const title = localizedText(rec.title, rec.titleCeb, lang);
+  const description = localizedText(rec.recommendationText, rec.recommendationTextCeb, lang);
+  const application = localizedText(rec.applicationMethod, rec.applicationMethodCeb, lang);
+  const prevention = localizedText(rec.preventiveMeasures, rec.preventiveMeasuresCeb, lang);
+  const translation =
+    lang === 'ceb'
+      ? translationStatus([
+          [rec.title, rec.titleCeb],
+          [rec.recommendationText, rec.recommendationTextCeb],
+          [rec.applicationMethod, rec.applicationMethodCeb],
+          [rec.preventiveMeasures, rec.preventiveMeasuresCeb],
+        ])
+      : 'complete';
+  const dim = (field: { fallback: boolean }) => (field.fallback ? 'italic text-gray-400' : '');
+
   return (
     <div
       className={`rounded-xl border p-4 ${
@@ -258,36 +293,43 @@ function RecommendationCard({
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-gray-900">
-            <FormattedText value={rec.title} />
+          <p className={`text-sm font-semibold text-gray-900 ${dim(title)}`}>
+            <FormattedText value={title.text} />
           </p>
           <div className="mt-1">
-            <ControlLevelBadge level={rec.controlLevel} />
+            <ControlLevelBadge level={rec.controlLevel} lang={lang} />
           </div>
         </div>
-        {!rec.isActive && (
-          <span className="shrink-0 rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
-            Inactive
-          </span>
-        )}
+        <div className="flex shrink-0 flex-col items-end gap-1">
+          {!rec.isActive && (
+            <span className="rounded bg-gray-200 px-1.5 py-0.5 text-[10px] font-medium text-gray-600">
+              Inactive
+            </span>
+          )}
+          {translation !== 'complete' && (
+            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+              {translation === 'none' ? 'No Cebuano translation yet' : 'Cebuano incomplete'}
+            </span>
+          )}
+        </div>
       </div>
 
-      <p className="mt-1 whitespace-pre-wrap text-sm text-gray-700">
-        <FormattedText value={rec.recommendationText} />
+      <p className={`mt-1 whitespace-pre-wrap text-sm text-gray-700 ${dim(description)}`}>
+        <FormattedText value={description.text} />
       </p>
-      {rec.applicationMethod && (
-        <p className="mt-2 text-xs text-gray-600">
-          <span className="font-semibold">Application: </span>
-          <FormattedText value={rec.applicationMethod} />
+      {application.text && (
+        <p className={`mt-2 text-xs text-gray-600 ${dim(application)}`}>
+          <span className="font-semibold">{lang === 'ceb' ? 'Paagi sa paggamit: ' : 'Application: '}</span>
+          <FormattedText value={application.text} />
         </p>
       )}
-      {rec.preventiveMeasures && (
-        <p className="mt-1 text-xs text-gray-600">
-          <span className="font-semibold">Prevention: </span>
-          <FormattedText value={rec.preventiveMeasures} />
+      {prevention.text && (
+        <p className={`mt-1 text-xs text-gray-600 ${dim(prevention)}`}>
+          <span className="font-semibold">{lang === 'ceb' ? 'Paglikay: ' : 'Prevention: '}</span>
+          <FormattedText value={prevention.text} />
         </p>
       )}
-      {rec.controlLevel === 'chemical' && <PpeWarning />}
+      {rec.controlLevel === 'chemical' && <PpeWarning lang={lang} />}
 
       {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
 
@@ -303,6 +345,7 @@ function RecommendationCard({
         <button
           type="button"
           disabled={busy}
+          title="Applies to the English and the Cebuano text together"
           onClick={() =>
             void run(() =>
               recommendationService.updateRecommendation(rec.id, { isActive: !rec.isActive })
@@ -334,6 +377,7 @@ function RecommendationCard({
           <button
             type="button"
             disabled={busy}
+            title="Deletes the English and the Cebuano text together"
             onClick={() => setAskDelete(true)}
             className="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-40"
           >
@@ -344,6 +388,8 @@ function RecommendationCard({
     </div>
   );
 }
+
+const normalize = (value: string | null | undefined) => (value ?? '').trim();
 
 function RecommendationModal({
   diseases,
@@ -363,10 +409,18 @@ function RecommendationModal({
     existing?.diseaseId ?? initialDiseaseId ?? diseases[0]?.id ?? 0
   );
   const [title, setTitle] = useState(existing?.title ?? '');
+  const [titleCeb, setTitleCeb] = useState(existing?.titleCeb ?? '');
   const [text, setText] = useState(existing?.recommendationText ?? '');
+  const [textCeb, setTextCeb] = useState(existing?.recommendationTextCeb ?? '');
   const [applicationMethod, setApplicationMethod] = useState(existing?.applicationMethod ?? '');
+  const [applicationMethodCeb, setApplicationMethodCeb] = useState(
+    existing?.applicationMethodCeb ?? ''
+  );
   const [preventiveMeasures, setPreventiveMeasures] = useState(
     existing?.preventiveMeasures ?? ''
+  );
+  const [preventiveMeasuresCeb, setPreventiveMeasuresCeb] = useState(
+    existing?.preventiveMeasuresCeb ?? ''
   );
   const [controlLevel, setControlLevel] = useState<ControlLevel | ''>(
     existing?.controlLevel ?? ''
@@ -381,20 +435,46 @@ function RecommendationModal({
       return;
     }
     if (title.trim().length < 2 || text.trim().length < 2) {
-      setError('A title and the recommendation text are required.');
+      setError(
+        'The English title and recommendation text are required - the English app needs them. (Cebuano is optional.)'
+      );
       return;
     }
 
     setIsSaving(true);
     try {
       if (existing) {
-        await recommendationService.updateRecommendation(existing.id, {
-          title: title.trim(),
-          recommendationText: text.trim(),
-          applicationMethod: applicationMethod.trim(),
-          preventiveMeasures: preventiveMeasures.trim(),
-          controlLevel: controlLevel || null,
-        });
+        // Send only what this admin actually changed, so saving one
+        // language - or an edit made from a stale form - can never
+        // overwrite the other language's text.
+        const payload: RecommendationPayload = {};
+        if (title.trim() !== normalize(existing.title)) payload.title = title.trim();
+        if (text.trim() !== normalize(existing.recommendationText)) {
+          payload.recommendationText = text.trim();
+        }
+        if (applicationMethod.trim() !== normalize(existing.applicationMethod)) {
+          payload.applicationMethod = applicationMethod.trim();
+        }
+        if (preventiveMeasures.trim() !== normalize(existing.preventiveMeasures)) {
+          payload.preventiveMeasures = preventiveMeasures.trim();
+        }
+        if (titleCeb.trim() !== normalize(existing.titleCeb)) payload.titleCeb = titleCeb.trim();
+        if (textCeb.trim() !== normalize(existing.recommendationTextCeb)) {
+          payload.recommendationTextCeb = textCeb.trim();
+        }
+        if (applicationMethodCeb.trim() !== normalize(existing.applicationMethodCeb)) {
+          payload.applicationMethodCeb = applicationMethodCeb.trim();
+        }
+        if (preventiveMeasuresCeb.trim() !== normalize(existing.preventiveMeasuresCeb)) {
+          payload.preventiveMeasuresCeb = preventiveMeasuresCeb.trim();
+        }
+        if ((controlLevel || null) !== existing.controlLevel) {
+          payload.controlLevel = controlLevel || null;
+        }
+
+        if (Object.keys(payload).length > 0) {
+          await recommendationService.updateRecommendation(existing.id, payload);
+        }
       } else {
         await recommendationService.createRecommendation({
           diseaseId,
@@ -402,6 +482,10 @@ function RecommendationModal({
           recommendationText: text.trim(),
           applicationMethod: applicationMethod.trim() || undefined,
           preventiveMeasures: preventiveMeasures.trim() || undefined,
+          titleCeb: titleCeb.trim() || undefined,
+          recommendationTextCeb: textCeb.trim() || undefined,
+          applicationMethodCeb: applicationMethodCeb.trim() || undefined,
+          preventiveMeasuresCeb: preventiveMeasuresCeb.trim() || undefined,
           controlLevel: controlLevel || null,
         });
       }
@@ -419,7 +503,7 @@ function RecommendationModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[86vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between border-b border-gray-200 px-5 py-4">
@@ -437,53 +521,57 @@ function RecommendationModal({
         </div>
 
         <div className="space-y-3 overflow-y-auto px-5 py-5">
-          <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-              Disease
-            </span>
-            <select
-              value={diseaseId}
-              disabled={!!existing}
-              onChange={(e) => setDiseaseId(Number(e.target.value))}
-              className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-500"
-            >
-              {existing ? (
-                <option value={existing.diseaseId}>{existing.diseaseName}</option>
-              ) : (
-                diseases.map((disease) => (
-                  <option key={disease.id} value={disease.id}>
-                    {disease.displayName}
-                  </option>
-                ))
-              )}
-            </select>
-          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                Disease
+              </span>
+              <select
+                value={diseaseId}
+                disabled={!!existing}
+                onChange={(e) => setDiseaseId(Number(e.target.value))}
+                className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none disabled:bg-gray-50 disabled:text-gray-500"
+              >
+                {existing ? (
+                  <option value={existing.diseaseId}>{existing.diseaseName}</option>
+                ) : (
+                  diseases.map((disease) => (
+                    <option key={disease.id} value={disease.id}>
+                      {disease.displayName}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
 
-          <label className="block">
-            <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-              Control level (how severe the infection is)
-            </span>
-            <select
-              value={controlLevel}
-              onChange={(e) => setControlLevel(e.target.value as ControlLevel | '')}
-              className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none"
-            >
-              <option value="">Not a control step (e.g. seek local guidance)</option>
-              {CONTROL_LEVELS.map((info) => (
-                <option key={info.level} value={info.level}>
-                  Level {info.step} · {info.label} — {info.when}
-                </option>
-              ))}
-            </select>
-          </label>
+            <label className="block">
+              <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                Control level (same in English and Cebuano)
+              </span>
+              <select
+                value={controlLevel}
+                onChange={(e) => setControlLevel(e.target.value as ControlLevel | '')}
+                className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none"
+              >
+                <option value="">Not a control step (e.g. seek local guidance)</option>
+                {CONTROL_LEVELS.map((info) => (
+                  <option key={info.level} value={info.level}>
+                    Level {info.step} · {info.label} — {info.when}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
           {controlLevel === 'chemical' && (
             <div>
               <PpeWarning />
               <p className="mt-2 text-xs text-gray-600">
-                Chemical advice rules: name the <span className="font-semibold">active ingredient only</span>{' '}
-                - never a brand or trade name - and never tell farmers to mix products together. The
-                warning box above is shown to farmers automatically under every Level 4 treatment.
+                Chemical advice rules, in English and in Cebuano: name the{' '}
+                <span className="font-semibold">active ingredient only</span> - never a brand or
+                trade name (the form will refuse one) - and never tell farmers to mix products
+                together. The warning box above is shown to farmers automatically under every
+                Level 4 treatment, in their language.
               </p>
             </div>
           )}
@@ -495,25 +583,58 @@ function RecommendationModal({
             </p>
           )}
 
-          <ModalField label="Title" value={title} onChange={setTitle} placeholder="Fungicide Application" />
-          <ModalArea
-            label="Recommendation text"
-            value={text}
-            onChange={setText}
-            rows={4}
-          />
-          <ModalArea
-            label="Application method (optional)"
-            value={applicationMethod}
-            onChange={setApplicationMethod}
-            rows={2}
-          />
-          <ModalArea
-            label="Preventive measures (optional)"
-            value={preventiveMeasures}
-            onChange={setPreventiveMeasures}
-            rows={2}
-          />
+          {/* ---------- English | Cebuano, side by side ---------- */}
+          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+            <div className="border-b-2 border-leaf-200 pb-1">
+              <h3 className="text-sm font-semibold text-gray-900">English</h3>
+            </div>
+            <div className="border-b-2 border-leaf-200 pb-1">
+              <h3 className="text-sm font-semibold text-gray-900">
+                Cebuano <span className="font-normal text-gray-400">(Binisaya)</span>
+              </h3>
+              <p className="text-[11px] text-gray-400">
+                Type it yourself - nothing is translated automatically.
+              </p>
+            </div>
+
+            <BilingualField
+              label="Title"
+              required
+              english={title}
+              onEnglish={setTitle}
+              cebuano={titleCeb}
+              onCebuano={setTitleCeb}
+              englishPlaceholder="Fungicide Application"
+            />
+            <BilingualField
+              label="Recommendation text"
+              required
+              multiline
+              rows={4}
+              english={text}
+              onEnglish={setText}
+              cebuano={textCeb}
+              onCebuano={setTextCeb}
+            />
+            <BilingualField
+              label="Application method (optional)"
+              multiline
+              rows={2}
+              english={applicationMethod}
+              onEnglish={setApplicationMethod}
+              cebuano={applicationMethodCeb}
+              onCebuano={setApplicationMethodCeb}
+            />
+            <BilingualField
+              label="Preventive measures (optional)"
+              multiline
+              rows={2}
+              english={preventiveMeasures}
+              onEnglish={setPreventiveMeasures}
+              cebuano={preventiveMeasuresCeb}
+              onCebuano={setPreventiveMeasuresCeb}
+            />
+          </div>
 
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>
@@ -540,51 +661,110 @@ function RecommendationModal({
   );
 }
 
-function ModalField({
+/**
+ * One field in both languages, side by side. When only one side is
+ * filled in it shows a warning under the empty side - the admin can
+ * still save (the one exception is the English title / text, which the
+ * app and the table require, so those are checked on Save).
+ */
+function BilingualField({
+  label,
+  english,
+  onEnglish,
+  cebuano,
+  onCebuano,
+  multiline = false,
+  rows = 2,
+  required = false,
+  englishPlaceholder,
+}: {
+  label: string;
+  english: string;
+  onEnglish: (v: string) => void;
+  cebuano: string;
+  onCebuano: (v: string) => void;
+  multiline?: boolean;
+  rows?: number;
+  required?: boolean;
+  englishPlaceholder?: string;
+}) {
+  const hasEnglish = english.trim() !== '';
+  const hasCebuano = cebuano.trim() !== '';
+
+  return (
+    <>
+      <div>
+        <FieldInput
+          label={`${label} - English`}
+          value={english}
+          onChange={onEnglish}
+          multiline={multiline}
+          rows={rows}
+          placeholder={englishPlaceholder}
+        />
+        {!hasEnglish && hasCebuano && (
+          <p className={`mt-1 text-xs ${required ? 'text-red-600' : 'text-amber-700'}`}>
+            {required
+              ? 'English is required - the English app needs this text.'
+              : 'Warning: English is empty - farmers using the app in English will not see this.'}
+          </p>
+        )}
+      </div>
+      <div>
+        <FieldInput
+          label={`${label} - Cebuano`}
+          value={cebuano}
+          onChange={onCebuano}
+          multiline={multiline}
+          rows={rows}
+        />
+        {hasEnglish && !hasCebuano && (
+          <p className="mt-1 text-xs text-amber-700">
+            Warning: Cebuano is empty - farmers using the app in Cebuano will see the English
+            text. You can still save.
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+function FieldInput({
   label,
   value,
   onChange,
+  multiline,
+  rows,
   placeholder,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  multiline: boolean;
+  rows: number;
   placeholder?: string;
 }) {
+  const className =
+    'mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none';
   return (
     <label className="block">
       <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">{label}</span>
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none"
-      />
-    </label>
-  );
-}
-
-function ModalArea({
-  label,
-  value,
-  onChange,
-  rows,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  rows: number;
-}) {
-  return (
-    <label className="block">
-      <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">{label}</span>
-      <textarea
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        rows={rows}
-        className="mt-1 w-full resize-y rounded-lg border border-gray-200 px-3 py-2 text-sm focus:border-leaf-500 focus:outline-none"
-      />
+      {multiline ? (
+        <textarea
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          rows={rows}
+          className={`${className} resize-y`}
+        />
+      ) : (
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={placeholder}
+          className={className}
+        />
+      )}
     </label>
   );
 }
