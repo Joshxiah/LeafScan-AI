@@ -149,7 +149,7 @@ export async function scanDetection(req: Request, res: Response): Promise<void> 
 const RISK_LEVELS: RiskLevel[] = ['none', 'low', 'moderate', 'high'];
 
 /**
- * GET /api/detections?farmerId=&risk=&result=&search=&barangay=&page=&pageSize=
+ * GET /api/detections?farmerId=&risk=&result=&search=&barangay=&review=&confidenceBelow=&page=&pageSize=
  *
  * CAO admin: powers the Detections page and the per-farmer "view
  * this farmer's scans" drill-down, with full access to any farmerId.
@@ -192,6 +192,19 @@ export async function listDetections(req: Request, res: Response): Promise<void>
   const diseaseParam = typeof req.query.disease === 'string' ? req.query.disease.trim() : '';
   const disease = diseaseParam.length > 0 ? diseaseParam : undefined;
 
+  const reviewParam = typeof req.query.review === 'string' ? req.query.review : undefined;
+  const reviewStatus =
+    reviewParam === 'unreviewed' || reviewParam === 'confirmed' || reviewParam === 'corrected'
+      ? reviewParam
+      : undefined;
+
+  const belowParam =
+    typeof req.query.confidenceBelow === 'string' && req.query.confidenceBelow.trim() !== ''
+      ? Number(req.query.confidenceBelow)
+      : Number.NaN;
+  const confidenceBelow =
+    Number.isFinite(belowParam) && belowParam >= 0 && belowParam <= 100 ? belowParam : undefined;
+
   const from = parseDateParam(req.query.from);
   const to = parseDateParam(req.query.to);
 
@@ -205,6 +218,8 @@ export async function listDetections(req: Request, res: Response): Promise<void>
     search,
     barangay,
     disease,
+    reviewStatus,
+    confidenceBelow,
     from,
     to,
     page,

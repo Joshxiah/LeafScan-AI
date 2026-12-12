@@ -10,9 +10,11 @@
  * itself is streamed by the browser (see services/photoExport.service.ts).
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 import { AdminLayout } from '../components/layout/AdminLayout';
+import { PhotoFolderModal } from '../components/PhotoFolderModal';
 import { ApiError } from '../services/api';
 import * as farmerService from '../services/farmer.service';
 import {
@@ -25,7 +27,8 @@ import {
   type PhotoSummary,
 } from '../services/photoExport.service';
 
-const DEFAULT_THRESHOLD = '70';
+/** Default "Min confidence" (%). Matches the server's default. */
+const DEFAULT_MIN_CONFIDENCE = '70';
 
 const INPUT =
   'rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-sm text-gray-700 focus:border-leaf-500 focus:outline-none';
@@ -33,11 +36,27 @@ const INPUT =
 /** How long the button keeps saying "Starting download…" - the browser takes over after that. */
 const STARTING_MS = 3500;
 
-/** '' -> undefined (not set); '0'..'100' -> number; anything else -> null (invalid). */
-function parsePercent(text: string): number | undefined | null {
-  if (text.trim() === '') return undefined;
+/** '0'..'100' -> number; blank or anything else -> null (invalid). */
+function parsePercent(text: string): number | null {
+  if (text.trim() === '') return null;
   const value = Number(text);
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+}
+
+/**
+ * The Detections page showing the photos this page leaves out: the same
+ * dates and barangay, scans no CAO reviewer has checked yet, with confidence
+ * below Min confidence. (The "attached to a CAO report" box is not a
+ * Detections filter, so it is not carried over.)
+ */
+function leftOutDetectionsLink(filters: PhotoFilters | null): string {
+  const params = new URLSearchParams();
+  if (filters?.from) params.set('from', filters.from);
+  if (filters?.to) params.set('to', filters.to);
+  if (filters?.barangay) params.set('barangay', filters.barangay);
+  params.set('review', 'unreviewed');
+  if (filters) params.set('confidenceBelow', String(filters.minConfidence));
+  return `/detections?${params}`;
 }
 
 function plural(count: number, word: string): string {
@@ -49,8 +68,7 @@ export function PhotosPage() {
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [barangay, setBarangay] = useState('');
-  const [minConfidenceText, setMinConfidenceText] = useState('');
-  const [thresholdText, setThresholdText] = useState(DEFAULT_THRESHOLD);
+  const [minConfidenceText, setMinConfidenceText] = useState(DEFAULT_MIN_CONFIDENCE);
   const [reportedOnly, setReportedOnly] = useState(false);
 
   const [barangays, setBarangays] = useState<string[]>([]);
@@ -65,6 +83,20 @@ export function PhotosPage() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // ---------- "View photos" modal ----------
+  // The filters are captured when the modal opens, so it lists exactly the
+  // photos the clicked count was made from.
+  const [viewing, setViewing] = useState<{ group: PhotoGroup; filters: PhotoFilters } | null>(null);
+  const closeViewing = useCallback(() => setViewing(null), []);
+
+  function openFolder(group: PhotoGroup) {
+    if (!filters) return;
+    // Start the modal's footer clean: the page's messages are hidden behind it.
+    setNotice(null);
+    setErrorMessage(null);
+    setViewing({ group, filters });
+  }
+
   useEffect(() => {
     farmerService
       .listBarangays()
@@ -73,31 +105,29 @@ export function PhotosPage() {
   }, []);
 
   const minConfidence = parsePercent(minConfidenceText);
-  const threshold = parsePercent(thresholdText);
   const dateOrderBad = !!from && !!to && from > to;
 
   const inputProblem: string | null = dateOrderBad
     ? '"From" is after "To".'
     : minConfidence === null
       ? 'Min confidence must be a number from 0 to 100.'
-      : threshold === null || threshold === undefined
-        ? 'The low-confidence limit must be a number from 0 to 100.'
-        : null;
+      : null;
 
-  // null while an input is invalid, so nothing is requested with bad values.
-  const filters = useMemo<PhotoFilters | null>(() => {
-    if (inputProblem || threshold === null || threshold === undefined || minConfidence === null) {
-      return null;
-    }
+  const validFilters = useMemo<PhotoFilters | null>(() => {
+    if (minConfidence === null) return null;
     return {
       from: from || undefined,
       to: to || undefined,
       barangay: barangay || undefined,
       minConfidence,
-      threshold,
       reportedOnly,
     };
-  }, [inputProblem, from, to, barangay, minConfidence, threshold, reportedOnly]);
+  }, [from, to, barangay, minConfidence, reportedOnly]);
+
+  // null while an input is invalid, so nothing is requested with bad values.
+  const filters = dateOrderBad ? null : validFilters;
+
+  const detectionsLink = leftOutDetectionsLink(filters);
 
   // Reload the counts whenever the filters change (a short pause lets
   // someone finish typing a number first). `cancelled` drops the answer
@@ -139,13 +169,12 @@ export function PhotosPage() {
     setFrom('');
     setTo('');
     setBarangay('');
-    setMinConfidenceText('');
-    setThresholdText(DEFAULT_THRESHOLD);
+    setMinConfidenceText(DEFAULT_MIN_CONFIDENCE);
     setReportedOnly(false);
   }
 
   const filtersAreDefault =
-    !from && !to && !barangay && !minConfidenceText && thresholdText === DEFAULT_THRESHOLD && !reportedOnly;
+    !from && !to && !barangay && minConfidenceText === DEFAULT_MIN_CONFIDENCE && !reportedOnly;
 
   /**
    * Re-checks the counts right before downloading (so the answer is fresh
@@ -247,22 +276,8 @@ export function PhotosPage() {
                 min={0}
                 max={100}
                 inputMode="decimal"
-                placeholder="Any"
                 value={minConfidenceText}
                 onChange={(e) => setMinConfidenceText(e.target.value)}
-                className={`${INPUT} mt-1 block w-28`}
-              />
-            </label>
-
-            <label className="text-xs font-medium text-gray-500">
-              Low-confidence limit (%)
-              <input
-                type="number"
-                min={0}
-                max={100}
-                inputMode="decimal"
-                value={thresholdText}
-                onChange={(e) => setThresholdText(e.target.value)}
                 className={`${INPUT} mt-1 block w-28`}
               />
             </label>
@@ -289,10 +304,10 @@ export function PhotosPage() {
           </div>
 
           <p className="mt-3 text-xs text-gray-400">
-            <span className="font-medium text-gray-500">Min confidence</span> leaves out photos below it
-            entirely. <span className="font-medium text-gray-500">Low-confidence limit</span> keeps them, but
-            files an unreviewed photo below it under Unknown_or_Low_Confidence. Photos a CAO reviewer confirmed
-            or corrected always go under their label (the corrected one, if it was changed).
+            <span className="font-medium text-gray-500">Min confidence</span> applies only to photos no CAO
+            reviewer has checked yet: they are included only if the model was at least this sure. Photos a
+            reviewer confirmed or corrected are always included, under their final label (the corrected one, if
+            it was changed).
           </p>
 
           {inputProblem && <p className="mt-2 text-sm text-red-600">{inputProblem}</p>}
@@ -345,6 +360,20 @@ export function PhotosPage() {
             ) : (
               <span className="text-gray-400">—</span>
             )}
+
+            {!isLoading && !!summary && summary.leftOut > 0 && (
+              <p className="mt-1 text-xs text-gray-400">
+                {plural(summary.leftOut, 'photo')} left out (unreviewed below {summary.minConfidence}% or no
+                usable label). Review {summary.leftOut === 1 ? 'it' : 'them'} in{' '}
+                <Link
+                  to={detectionsLink}
+                  className="font-medium text-leaf-700 underline underline-offset-2 hover:text-leaf-800"
+                >
+                  Detections
+                </Link>{' '}
+                to include {summary.leftOut === 1 ? 'it' : 'them'}.
+              </p>
+            )}
           </div>
 
           <button
@@ -364,10 +393,8 @@ export function PhotosPage() {
             <div className="flex items-center justify-center py-16">
               <div className="h-8 w-8 animate-spin rounded-full border-4 border-leaf-200 border-t-leaf-600" />
             </div>
-          ) : !summary || summary.groups.length === 0 ? (
-            <p className="py-16 text-center text-sm text-gray-400">
-              {summary ? 'No photos match these filters.' : 'Fix the filters above to see photos.'}
-            </p>
+          ) : !summary ? (
+            <p className="py-16 text-center text-sm text-gray-400">Fix the filters above to see photos.</p>
           ) : (
             <table className="w-full text-left text-sm">
               <thead>
@@ -386,10 +413,10 @@ export function PhotosPage() {
                     key={group.key}
                     group={group}
                     maxPhotos={summary.maxPhotos}
-                    threshold={summary.lowConfidenceThreshold}
                     busy={busyKey === group.key}
                     disabled={!!busyKey}
                     onDownload={() => handleDownload(group.key)}
+                    onView={() => openFolder(group)}
                   />
                 ))}
               </tbody>
@@ -402,6 +429,24 @@ export function PhotosPage() {
           the same size as the photos (they are already compressed).
         </p>
       </div>
+
+      {viewing && (
+        <PhotoFolderModal
+          group={viewing.group}
+          filters={viewing.filters}
+          onClose={closeViewing}
+          onDownload={() => handleDownload(viewing.group.key)}
+          downloadStarting={busyKey === viewing.group.key}
+          downloadLocked={!!busyKey}
+          downloadBlockedReason={
+            summary && viewing.group.count > summary.maxPhotos
+              ? `Too many photos for one ZIP (limit ${summary.maxPhotos.toLocaleString('en-US')}) - narrow the filters.`
+              : null
+          }
+          downloadError={errorMessage}
+          downloadNotice={notice}
+        />
+      )}
     </AdminLayout>
   );
 }
@@ -409,17 +454,17 @@ export function PhotosPage() {
 function GroupRow({
   group,
   maxPhotos,
-  threshold,
   busy,
   disabled,
   onDownload,
+  onView,
 }: {
   group: PhotoGroup;
   maxPhotos: number;
-  threshold: number;
   busy: boolean;
   disabled: boolean;
   onDownload: () => void;
+  onView: () => void;
 }) {
   const tooMany = group.count > maxPhotos;
 
@@ -428,15 +473,23 @@ function GroupRow({
       <td className="px-4 py-3">
         <p className="font-medium text-gray-900">{group.label}</p>
         <p className="font-mono text-xs text-gray-400">{group.folder}/</p>
-        {group.key === 'unknown' && (
-          <p className="mt-0.5 text-xs text-gray-400">
-            No usable label, or not yet reviewed and below {threshold}% confidence.
-          </p>
-        )}
       </td>
 
       <td className="px-4 py-3 text-right tabular-nums text-gray-700">
-        {group.count.toLocaleString('en-US')}
+        {group.count > 0 ? (
+          // Opens the folder's photos. Nothing to open for an empty folder, so
+          // a 0 stays plain text.
+          <button
+            type="button"
+            onClick={onView}
+            aria-label={`View ${group.count.toLocaleString('en-US')} ${group.count === 1 ? 'photo' : 'photos'} in ${group.label}`}
+            className="cursor-pointer rounded-full px-2.5 py-0.5 font-medium text-leaf-700 underline-offset-2 hover:bg-leaf-100 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-500"
+          >
+            {group.count.toLocaleString('en-US')}
+          </button>
+        ) : (
+          group.count.toLocaleString('en-US')
+        )}
         {group.missing > 0 && (
           <span
             className="ml-2 rounded bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-700"
@@ -453,8 +506,14 @@ function GroupRow({
         <button
           type="button"
           onClick={onDownload}
-          disabled={disabled || tooMany}
-          title={tooMany ? 'Too many photos for one ZIP - narrow the filters' : undefined}
+          disabled={disabled || tooMany || group.count === 0}
+          title={
+            tooMany
+              ? 'Too many photos for one ZIP - narrow the filters'
+              : group.count === 0
+                ? 'No photos in this folder'
+                : undefined
+          }
           className="rounded-lg border border-leaf-600 px-3 py-1.5 text-xs font-medium text-leaf-700 hover:bg-leaf-50 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy ? 'Starting download…' : 'Download'}

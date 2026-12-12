@@ -7,9 +7,9 @@ import { Request, Response } from 'express';
 import { env } from '../config/env';
 import * as photoExportService from '../services/photoExport.service';
 import { ApiError } from '../utils/ApiError';
-import { parseExportFilters, zipFileName } from '../utils/photoExport';
+import { parseExportFilters, parsePaging, zipFileName } from '../utils/photoExport';
 
-/** 'all', or a bucket key from the summary (a class_label, or 'unknown'). */
+/** 'all', or a folder key from the summary (a class_label, e.g. 'southern_rust'). */
 function parseDisease(value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '') return 'all';
   const text = value.trim();
@@ -20,14 +20,60 @@ function parseDisease(value: unknown): string {
 }
 
 /**
- * GET /api/photo-export/summary?from=&to=&barangay=&minConfidence=&threshold=&reportedOnly=
- * Admin only. Photo count + size per disease folder, for the page to show
- * before anything is downloaded.
+ * GET /api/photo-export/summary?from=&to=&barangay=&minConfidence=&reportedOnly=
+ * Admin only. Photo count + size for each of the 4 disease folders, plus how
+ * many photos were left out, for the page to show before anything is downloaded.
+ * `minConfidence` (default 70) applies to unreviewed photos only.
  */
 export async function getSummary(req: Request, res: Response): Promise<void> {
   const filters = parseExportFilters(req.query);
   const data = await photoExportService.buildSummary(filters);
   res.status(200).json({ success: true, data });
+}
+
+/**
+ * GET /api/photo-export/folder/:folder?<same filters as /summary>&page=1&limit=24
+ * Admin only. One page of the photos in ONE folder, for the "view photos"
+ * modal. `:folder` is the key the summary gives (a class_label, e.g.
+ * southern_rust) or the folder name as it appears in the ZIP (e.g. Gray_Leaf_Spot).
+ *
+ * It applies the very same filters and folder rules as /summary and
+ * /download (they all start from selectExportPhotos), so `total` here always
+ * equals the count in the table and the number of photos in that ZIP folder.
+ */
+export async function getFolderPhotos(req: Request, res: Response): Promise<void> {
+  const filters = parseExportFilters(req.query);
+  const { page, limit } = parsePaging(req.query);
+  const folder = parseDisease(req.params.folder);
+  if (folder === 'all') {
+    throw ApiError.badRequest('Pick one folder');
+  }
+
+  const data = await photoExportService.buildFolderPage(filters, folder, page, limit);
+  res.status(200).json({ success: true, data });
+}
+
+/**
+ * GET /api/photo-export/image/:scanId
+ * Admin only. The photo behind one scan. The page loads these through
+ * <img> tags, which cannot send an Authorization header, so the route
+ * (like /download) also accepts the login token as ?token=.
+ */
+export async function getPhotoImage(req: Request, res: Response): Promise<void> {
+  const scanId = Number(req.params.scanId);
+  if (!Number.isInteger(scanId) || scanId < 1) {
+    throw ApiError.badRequest('Invalid scan id');
+  }
+
+  const file = await photoExportService.getScanImagePath(scanId);
+  if (!file) {
+    throw ApiError.notFound('Photo not found', 'PHOTO_NOT_FOUND');
+  }
+
+  // Tied to the login, so never shared caches; the browser may keep it
+  // for an hour so paging back and forth in the modal is instant.
+  res.set('Cache-Control', 'private, max-age=3600');
+  res.sendFile(file, { dotfiles: 'deny' });
 }
 
 /**
@@ -42,7 +88,7 @@ export async function downloadZip(req: Request, res: Response): Promise<void> {
   const filters = parseExportFilters(req.query);
   const disease = parseDisease(req.query.disease);
 
-  const everything = await photoExportService.loadExportPhotos(filters);
+  const { photos: everything } = await photoExportService.selectExportPhotos(filters);
   const photos =
     disease === 'all' ? everything : everything.filter((photo) => photo.bucketKey === disease);
 

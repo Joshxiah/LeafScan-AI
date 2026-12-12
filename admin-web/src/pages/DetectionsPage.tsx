@@ -28,7 +28,7 @@ import { FormattedText } from '../components/FormattedText';
 import { PpeWarning } from '../components/PpeWarning';
 import { SciName } from '../components/SciName';
 import { RISK_NAME } from '../types';
-import type { DetectionSummary, DiseaseInfo, RiskLevel } from '../types';
+import type { DetectionSummary, DiseaseInfo, ReviewStatus, RiskLevel } from '../types';
 
 const RISK_BADGE: Record<RiskLevel, string> = {
   none: 'bg-green-50 text-green-700',
@@ -50,6 +50,12 @@ const RESULT_LABEL: Record<'healthy' | 'diseased', string> = {
   diseased: 'diseased scans',
 };
 
+const REVIEW_LABEL: Record<ReviewStatus, string> = {
+  unreviewed: 'scans no CAO reviewer has checked yet',
+  confirmed: 'scans a CAO reviewer confirmed',
+  corrected: 'scans a CAO reviewer corrected',
+};
+
 const PAGE_SIZE = 20;
 
 function formatDate(iso: string): string {
@@ -68,6 +74,16 @@ export function DetectionsPage() {
   const result = (searchParams.get('result') as 'healthy' | 'diseased' | null) ?? 'all';
   const barangay = searchParams.get('barangay') ?? 'all';
   const diseaseFilter = searchParams.get('disease') ?? 'all';
+  // From the Download Photos page's "left out" link: /detections?review=unreviewed&confidenceBelow=70
+  const reviewParam = searchParams.get('review');
+  const reviewFilter: ReviewStatus | undefined =
+    reviewParam === 'unreviewed' || reviewParam === 'confirmed' || reviewParam === 'corrected'
+      ? reviewParam
+      : undefined;
+  const belowParam = searchParams.get('confidenceBelow');
+  const belowNumber = belowParam && belowParam.trim() !== '' ? Number(belowParam) : Number.NaN;
+  const confidenceBelow =
+    Number.isFinite(belowNumber) && belowNumber >= 0 && belowNumber <= 100 ? belowNumber : undefined;
   const from = searchParams.get('from') ?? '';
   const to = searchParams.get('to') ?? '';
 
@@ -119,6 +135,8 @@ export function DetectionsPage() {
         result: result === 'all' ? undefined : result,
         barangay: barangay === 'all' ? undefined : barangay,
         disease: diseaseFilter === 'all' ? undefined : diseaseFilter,
+        reviewStatus: reviewFilter,
+        confidenceBelow,
         from: from || undefined,
         to: to || undefined,
         search: search.trim() || undefined,
@@ -134,7 +152,19 @@ export function DetectionsPage() {
         error instanceof ApiError ? error.message : 'Could not load detections.'
       );
     }
-  }, [farmerId, risk, result, barangay, diseaseFilter, from, to, search, page]);
+  }, [
+    farmerId,
+    risk,
+    result,
+    barangay,
+    diseaseFilter,
+    reviewFilter,
+    confidenceBelow,
+    from,
+    to,
+    search,
+    page,
+  ]);
 
   useEffect(() => {
     const timer = setTimeout(() => void load(), search ? 300 : 0);
@@ -156,6 +186,8 @@ export function DetectionsPage() {
           result: result === 'all' ? undefined : result,
           barangay: barangay === 'all' ? undefined : barangay,
           disease: diseaseFilter === 'all' ? undefined : diseaseFilter,
+          reviewStatus: reviewFilter,
+          confidenceBelow,
           from: from || undefined,
           to: to || undefined,
           search: search.trim() || undefined,
@@ -346,6 +378,26 @@ export function DetectionsPage() {
           <button
             type="button"
             onClick={() => patchParams({ result: null })}
+            className="rounded-md px-2 py-0.5 text-xs font-medium text-leaf-700 hover:bg-leaf-100"
+          >
+            Clear filter
+          </button>
+        </div>
+      )}
+
+      {(reviewFilter || confidenceBelow !== undefined) && (
+        <div className="mt-3 flex items-center justify-between rounded-lg border border-leaf-200 bg-leaf-50 px-4 py-2 text-sm text-leaf-800">
+          <span>
+            Showing{' '}
+            <span className="font-semibold">
+              {reviewFilter ? REVIEW_LABEL[reviewFilter] : 'scans'}
+              {confidenceBelow !== undefined ? ` with confidence below ${confidenceBelow}%` : ''}
+            </span>{' '}
+            only
+          </span>
+          <button
+            type="button"
+            onClick={() => patchParams({ review: null, confidenceBelow: null })}
             className="rounded-md px-2 py-0.5 text-xs font-medium text-leaf-700 hover:bg-leaf-100"
           >
             Clear filter

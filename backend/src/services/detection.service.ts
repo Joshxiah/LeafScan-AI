@@ -126,6 +126,10 @@
     barangay?: string;
     /** Exact class label, e.g. 'southern_rust'. */
     disease?: string;
+    /** Only scans with this CAO review status (the "left out of Download Photos" link uses 'unreviewed'). */
+    reviewStatus?: ReviewStatus;
+    /** Only scans whose confidence is strictly below this (0-100). */
+    confidenceBelow?: number;
     /** Inclusive scan-date range, 'YYYY-MM-DD'. */
     from?: string;
     to?: string;
@@ -147,8 +151,20 @@
   export async function listDetections(
     options: ListDetectionsOptions
   ): Promise<ListDetectionsResult> {
-    const { farmerId, riskLevel, result, search, barangay, disease, from, to, page, pageSize } =
-      options;
+    const {
+      farmerId,
+      riskLevel,
+      result,
+      search,
+      barangay,
+      disease,
+      reviewStatus,
+      confidenceBelow,
+      from,
+      to,
+      page,
+      pageSize,
+    } = options;
     const offset = (page - 1) * pageSize;
 
     const conditions: string[] = [];
@@ -164,6 +180,14 @@
     if (disease) {
       conditions.push('d.predicted_class = ?');
       params.push(disease);
+    }
+    if (reviewStatus) {
+      conditions.push('d.review_status = ?');
+      params.push(reviewStatus);
+    }
+    if (confidenceBelow !== undefined) {
+      conditions.push('d.confidence_score < ?');
+      params.push(confidenceBelow);
     }
     if (from) {
       conditions.push('DATE(d.detected_at) >= ?');

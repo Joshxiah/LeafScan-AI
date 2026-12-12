@@ -9,156 +9,198 @@ import assert from 'node:assert/strict';
 
 import { ApiError } from './ApiError';
 import {
-  assignFolders,
-  bucketForScan,
   csvCell,
-  DEFAULT_LOW_CONFIDENCE_THRESHOLD,
-  effectiveLabel,
+  decideExport,
+  DEFAULT_MIN_CONFIDENCE,
+  EXPORT_CLASSES,
+  findExportClass,
+  hasPhotoExtension,
   mapLimit,
+  paginate,
   parseExportFilters,
+  parsePaging,
+  partitionScans,
   photoFileName,
-  sanitizeFolderName,
+  resolveExportClass,
   toCsv,
-  UNKNOWN_FOLDER,
-  UNKNOWN_KEY,
   zipFileName,
-  type ScanLabelInput,
+  type ScanForExport,
 } from './photoExport';
 
-function scan(overrides: Partial<ScanLabelInput> = {}): ScanLabelInput {
+function scan(overrides: Partial<ScanForExport> = {}): ScanForExport {
   return {
     predictedClass: 'southern_rust',
-    predictedDisplayName: 'Southern Rust',
     reviewStatus: 'unreviewed',
     correctedClass: null,
-    correctedDisplayName: null,
     confidence: 90,
     ...overrides,
   };
 }
 
-describe('bucketForScan', () => {
-  test('a confident, unreviewed scan goes under the model label', () => {
-    assert.deepEqual(bucketForScan(scan(), 70), { key: 'southern_rust', label: 'Southern Rust' });
+describe('EXPORT_CLASSES', () => {
+  test('is exactly the 4 folders, with these names', () => {
+    assert.deepEqual(
+      EXPORT_CLASSES.map((c) => c.folder),
+      ['Gray_Leaf_Spot', 'Healthy_Corn_Leaf', 'Northern_Leaf_Blight', 'Southern_Rust']
+    );
+    assert.deepEqual(
+      EXPORT_CLASSES.map((c) => c.key),
+      ['gray_leaf_spot', 'healthy', 'northern_leaf_blight', 'southern_rust']
+    );
   });
 
-  test('exactly at the threshold counts as confident; just below does not', () => {
-    assert.equal(bucketForScan(scan({ confidence: 70 }), 70).key, 'southern_rust');
-    assert.equal(bucketForScan(scan({ confidence: 69.99 }), 70).key, UNKNOWN_KEY);
+  test('there is no Unknown / low-confidence folder', () => {
+    assert.equal(EXPORT_CLASSES.length, 4);
+    for (const c of EXPORT_CLASSES) assert.doesNotMatch(c.folder, /unknown|low/i);
   });
 
-  test('an unreviewed low-confidence scan goes to Unknown', () => {
-    assert.equal(bucketForScan(scan({ confidence: 35 }), 70).key, UNKNOWN_KEY);
+  test('folder names are safe inside a ZIP: letters, digits and underscores only', () => {
+    for (const c of EXPORT_CLASSES) assert.match(c.folder, /^[A-Za-z0-9_]+$/);
   });
 
-  test('a CAO-confirmed scan skips the low-confidence rule', () => {
-    const bucket = bucketForScan(scan({ confidence: 35, reviewStatus: 'confirmed' }), 70);
-    assert.equal(bucket.key, 'southern_rust');
+  test('the model\'s "not_corn" label, and anything else, has no folder', () => {
+    assert.equal(findExportClass('not_corn'), undefined);
+    assert.equal(findExportClass('unknown'), undefined);
+    assert.equal(findExportClass(''), undefined);
+    assert.equal(findExportClass(null), undefined);
+    assert.equal(findExportClass(undefined), undefined);
+    assert.equal(findExportClass('healthy')?.folder, 'Healthy_Corn_Leaf');
+  });
+});
+
+describe('decideExport', () => {
+  // Rule 1: a CAO-reviewed photo is always included, in its final label's folder.
+  test('rule 1: a confirmed photo is included whatever its confidence', () => {
+    const decision = decideExport(scan({ reviewStatus: 'confirmed', confidence: 12 }), 70);
+    assert.equal(decision?.exportClass.key, 'southern_rust');
+    assert.equal(decision?.reviewed, true);
+    assert.equal(decision?.originalPrediction, null);
   });
 
-  test('a corrected scan uses the corrected label, even at low confidence', () => {
-    const bucket = bucketForScan(
-      scan({
-        confidence: 35,
-        reviewStatus: 'corrected',
-        correctedClass: 'gray_leaf_spot',
-        correctedDisplayName: 'Gray Leaf Spot',
-      }),
+  test('rule 1: a corrected photo goes in the CORRECTED folder, whatever its confidence', () => {
+    const decision = decideExport(
+      scan({ reviewStatus: 'corrected', correctedClass: 'gray_leaf_spot', confidence: 5 }),
       70
     );
-    assert.deepEqual(bucket, { key: 'gray_leaf_spot', label: 'Gray Leaf Spot' });
+    assert.equal(decision?.exportClass.key, 'gray_leaf_spot');
+    assert.equal(decision?.exportClass.folder, 'Gray_Leaf_Spot');
+    assert.equal(decision?.reviewed, true);
+    assert.equal(decision?.originalPrediction, 'southern_rust');
   });
 
-  test('"corrected" with a class that is not in the library falls to Unknown, not to the model label', () => {
-    const bucket = bucketForScan(
-      scan({ reviewStatus: 'corrected', correctedClass: 'gone_class', correctedDisplayName: null }),
-      70
+  test('rule 1: Min confidence never affects a reviewed photo, even at 100', () => {
+    assert.ok(decideExport(scan({ reviewStatus: 'confirmed', confidence: 1 }), 100));
+    assert.ok(
+      decideExport(scan({ reviewStatus: 'corrected', correctedClass: 'healthy', confidence: 1 }), 100)
     );
-    assert.equal(bucket.key, UNKNOWN_KEY);
   });
 
-  test('a label the disease library does not know is Unknown', () => {
+  test('a corrected photo with no usable corrected class is left out (not filed under the class the reviewer rejected)', () => {
+    assert.equal(decideExport(scan({ reviewStatus: 'corrected', correctedClass: null }), 70), null);
+    assert.equal(decideExport(scan({ reviewStatus: 'corrected', correctedClass: '' }), 70), null);
     assert.equal(
-      bucketForScan(scan({ predictedDisplayName: null, reviewStatus: 'confirmed' }), 70).key,
-      UNKNOWN_KEY
+      decideExport(scan({ reviewStatus: 'corrected', correctedClass: 'not_corn' }), 70),
+      null
     );
-    assert.equal(bucketForScan(scan({ predictedClass: null }), 70).key, UNKNOWN_KEY);
   });
 
-  test('threshold 0 turns the low-confidence rule off', () => {
-    assert.equal(bucketForScan(scan({ confidence: 1 }), 0).key, 'southern_rust');
+  test('a reviewed photo whose final label is not one of the 4 is left out', () => {
+    assert.equal(decideExport(scan({ reviewStatus: 'confirmed', predictedClass: 'not_corn' }), 70), null);
+    assert.equal(decideExport(scan({ reviewStatus: 'confirmed', predictedClass: null }), 70), null);
+  });
+
+  test('a stale correctedClass is ignored unless the status is "corrected"', () => {
+    for (const reviewStatus of ['unreviewed', 'confirmed'] as const) {
+      const decision = decideExport(scan({ reviewStatus, correctedClass: 'gray_leaf_spot' }), 70);
+      assert.equal(decision?.exportClass.key, 'southern_rust', reviewStatus);
+      assert.equal(decision?.originalPrediction, null, reviewStatus);
+    }
+  });
+
+  // Rule 2: an unreviewed photo needs one of the 4 classes AND confidence >= Min confidence.
+  test('rule 2: a confident unreviewed photo goes under the model\'s label', () => {
+    const decision = decideExport(scan(), 70);
+    assert.equal(decision?.exportClass.key, 'southern_rust');
+    assert.equal(decision?.reviewed, false);
+    assert.equal(decision?.originalPrediction, null);
+  });
+
+  test('rule 2: exactly at Min confidence is included; just below is left out', () => {
+    assert.ok(decideExport(scan({ confidence: 70 }), 70));
+    assert.equal(decideExport(scan({ confidence: 69.99 }), 70), null);
+  });
+
+  test('rule 2: the limit is whatever Min confidence says', () => {
+    assert.ok(decideExport(scan({ confidence: 50 }), 50));
+    assert.equal(decideExport(scan({ confidence: 50 }), 51), null);
+    assert.ok(decideExport(scan({ confidence: 1 }), 0));
+  });
+
+  test('rule 2: an unreviewed photo with no usable label is left out even at 99%', () => {
+    assert.equal(decideExport(scan({ predictedClass: 'not_corn', confidence: 99 }), 70), null);
+    assert.equal(decideExport(scan({ predictedClass: null, confidence: 99 }), 70), null);
+  });
+
+  test('a missing / NaN confidence is left out, never let in', () => {
+    assert.equal(decideExport(scan({ confidence: Number.NaN }), 0), null);
   });
 });
 
-describe('effectiveLabel', () => {
-  test('keeps the label even when the scan is later filed as Unknown for low confidence', () => {
-    const low = scan({ confidence: 20 });
-    assert.equal(bucketForScan(low, 70).key, UNKNOWN_KEY);
-    assert.equal(effectiveLabel(low)?.key, 'southern_rust');
+describe('partitionScans', () => {
+  const classes = ['southern_rust', 'healthy', 'not_corn', null];
+  const statuses = ['unreviewed', 'confirmed', 'corrected'] as const;
+  const corrections = [null, 'gray_leaf_spot', 'bogus'];
+  const confidences = [0, 35, 69.99, 70, 99.5];
+
+  const everyScan: ScanForExport[] = [];
+  for (const predictedClass of classes) {
+    for (const reviewStatus of statuses) {
+      for (const correctedClass of corrections) {
+        for (const confidence of confidences) {
+          everyScan.push({ predictedClass, reviewStatus, correctedClass, confidence });
+        }
+      }
+    }
+  }
+
+  test('the 4 folders plus the left-out count always equal the number of scans', () => {
+    for (const minConfidence of [0, 35, 70, 99.5, 100]) {
+      const { included, leftOut } = partitionScans(everyScan, minConfidence);
+
+      const perFolder = new Map<string, number>(EXPORT_CLASSES.map((c) => [c.key, 0]));
+      for (const { decision } of included) {
+        perFolder.set(decision.exportClass.key, (perFolder.get(decision.exportClass.key) ?? 0) + 1);
+      }
+
+      assert.equal(perFolder.size, 4, `min ${minConfidence}: only the 4 folders exist`);
+      const inFolders = [...perFolder.values()].reduce((a, b) => a + b, 0);
+      assert.equal(inFolders + leftOut, everyScan.length, `min ${minConfidence}`);
+      assert.equal(inFolders, included.length, `min ${minConfidence}`);
+    }
   });
 
-  test('is null when there is no usable label', () => {
-    assert.equal(effectiveLabel(scan({ predictedDisplayName: null })), null);
-  });
-});
-
-describe('sanitizeFolderName', () => {
-  test('replaces spaces with underscores', () => {
-    assert.equal(sanitizeFolderName('Southern Rust'), 'Southern_Rust');
-    assert.equal(sanitizeFolderName('Gray Leaf Spot'), 'Gray_Leaf_Spot');
-    assert.equal(sanitizeFolderName('Healthy'), 'Healthy');
+  test('is exactly decideExport applied to each scan (one shared rule)', () => {
+    const { included, leftOut } = partitionScans(everyScan, 70);
+    const expected = everyScan.filter((s) => decideExport(s, 70) !== null);
+    assert.deepEqual(
+      included.map((item) => item.scan),
+      expected
+    );
+    assert.equal(leftOut, everyScan.length - expected.length);
   });
 
-  test('removes slashes, dots, accents and other special characters', () => {
-    assert.equal(sanitizeFolderName('../../Leaf/Blight (NLB)!'), 'Leaf_Blight_NLB');
-    assert.equal(sanitizeFolderName('Santo Niño'), 'Santo_Nino');
-    assert.equal(sanitizeFolderName('  --Corn  Rust--  '), 'Corn_Rust');
+  test('raising Min confidence only ever removes UNREVIEWED photos', () => {
+    const reviewedIncluded = (min: number) =>
+      partitionScans(everyScan, min).included.filter((i) => i.decision.reviewed).length;
+    assert.equal(reviewedIncluded(0), reviewedIncluded(100));
+
+    const total = (min: number) => partitionScans(everyScan, min).included.length;
+    assert.ok(total(0) > total(70));
+    assert.ok(total(70) > total(100));
   });
 
-  test('never returns an empty name or a path-like one', () => {
-    assert.equal(sanitizeFolderName('!!!'), 'Unnamed');
-    assert.equal(sanitizeFolderName(''), 'Unnamed');
-    assert.doesNotMatch(sanitizeFolderName('a/b\\c:d*e?f"g<h>i|j'), /[\\/:*?"<>|\s.]/);
-  });
-
-  test('is capped in length', () => {
-    assert.ok(sanitizeFolderName('x'.repeat(500)).length <= 60);
-  });
-});
-
-describe('assignFolders', () => {
-  test('names each bucket from its display name; Unknown has its fixed folder', () => {
-    const folders = assignFolders([
-      { key: 'southern_rust', label: 'Southern Rust' },
-      { key: 'healthy', label: 'Healthy' },
-      { key: UNKNOWN_KEY, label: 'Unknown / low confidence' },
-    ]);
-    assert.equal(folders.get('southern_rust'), 'Southern_Rust');
-    assert.equal(folders.get('healthy'), 'Healthy');
-    assert.equal(folders.get(UNKNOWN_KEY), UNKNOWN_FOLDER);
-  });
-
-  test('two diseases with the same display name do not share a folder', () => {
-    const folders = assignFolders([
-      { key: 'rust_a', label: 'Leaf Rust' },
-      { key: 'rust_b', label: 'Leaf  Rust' },
-    ]);
-    assert.equal(folders.get('rust_a'), 'Leaf_Rust');
-    assert.equal(folders.get('rust_b'), 'Leaf_Rust_rust_b');
-    assert.notEqual(folders.get('rust_a'), folders.get('rust_b'));
-  });
-
-  test('a disease cannot take over the Unknown folder name', () => {
-    const folders = assignFolders([{ key: 'odd', label: 'Unknown or Low Confidence' }]);
-    assert.notEqual(folders.get('odd')?.toLowerCase(), UNKNOWN_FOLDER.toLowerCase());
-  });
-
-  test('a repeated key keeps its first folder', () => {
-    const folders = assignFolders([
-      { key: 'healthy', label: 'Healthy' },
-      { key: 'healthy', label: 'Healthy' },
-    ]);
-    assert.equal(folders.size, 1);
+  test('an empty list', () => {
+    assert.deepEqual(partitionScans([], 70), { included: [], leftOut: 0 });
   });
 });
 
@@ -228,11 +270,10 @@ describe('parseExportFilters', () => {
       from: undefined,
       to: undefined,
       barangay: undefined,
-      minConfidence: undefined,
-      lowConfidenceThreshold: DEFAULT_LOW_CONFIDENCE_THRESHOLD,
+      minConfidence: DEFAULT_MIN_CONFIDENCE,
       reportedOnly: false,
     });
-    assert.equal(DEFAULT_LOW_CONFIDENCE_THRESHOLD, 70);
+    assert.equal(DEFAULT_MIN_CONFIDENCE, 70);
   });
 
   test('reads every filter, and blank strings mean "not set"', () => {
@@ -241,18 +282,20 @@ describe('parseExportFilters', () => {
       to: '2026-12-10',
       barangay: ' Balangasan ',
       minConfidence: '50',
-      threshold: '60',
       reportedOnly: 'true',
     });
     assert.equal(filters.from, '2026-12-01');
     assert.equal(filters.to, '2026-12-10');
     assert.equal(filters.barangay, 'Balangasan');
     assert.equal(filters.minConfidence, 50);
-    assert.equal(filters.lowConfidenceThreshold, 60);
     assert.equal(filters.reportedOnly, true);
 
     assert.equal(parseExportFilters({ from: '', barangay: '  ', minConfidence: '' }).from, undefined);
     assert.equal(parseExportFilters({ minConfidence: '0' }).minConfidence, 0);
+    assert.equal(parseExportFilters({ minConfidence: '100' }).minConfidence, 100);
+    assert.equal(parseExportFilters({ minConfidence: '' }).minConfidence, 70);
+    // The old second field ("Low-confidence limit", ?threshold=) is gone: ignored, not an error.
+    assert.equal(parseExportFilters({ threshold: '10' }).minConfidence, 70);
     assert.equal(parseExportFilters({ reportedOnly: '1' }).reportedOnly, true);
     assert.equal(parseExportFilters({ reportedOnly: 'no' }).reportedOnly, false);
   });
@@ -265,7 +308,6 @@ describe('parseExportFilters', () => {
       { minConfidence: '101' },
       { minConfidence: '-1' },
       { minConfidence: 'abc' },
-      { threshold: '150' },
       { barangay: 'x'.repeat(151) },
     ];
     for (const query of bad) {
@@ -299,5 +341,128 @@ describe('mapLimit', () => {
 
   test('an empty list is fine', async () => {
     assert.deepEqual(await mapLimit([], 4, async (n: number) => n), []);
+  });
+});
+
+// ------------------------------------------------------------
+// The "view photos" modal: one folder, a page at a time
+// ------------------------------------------------------------
+
+describe('parsePaging', () => {
+  test('defaults to page 1, 24 per page', () => {
+    assert.deepEqual(parsePaging({}), { page: 1, limit: 24 });
+  });
+
+  test('reads page and limit', () => {
+    assert.deepEqual(parsePaging({ page: '3', limit: '60' }), { page: 3, limit: 60 });
+  });
+
+  test('rejects a bad page or limit with a 400', () => {
+    const bad: Record<string, unknown>[] = [
+      { page: '0' },
+      { page: '-1' },
+      { page: '1.5' },
+      { page: 'abc' },
+      { limit: '0' },
+      { limit: '61' },
+      { limit: '2.5' },
+      { limit: 'many' },
+    ];
+    for (const query of bad) {
+      assert.throws(
+        () => parsePaging(query),
+        (error: unknown) => error instanceof ApiError && error.statusCode === 400,
+        JSON.stringify(query)
+      );
+    }
+  });
+
+  test('array / object params are ignored, not crashed on', () => {
+    assert.deepEqual(parsePaging({ page: ['2', '3'] }), { page: 1, limit: 24 });
+  });
+});
+
+describe('paginate', () => {
+  const items = Array.from({ length: 33 }, (_, i) => i + 1);
+
+  test('first page of 33 items, 24 per page', () => {
+    const result = paginate(items, 1, 24);
+    assert.equal(result.items.length, 24);
+    assert.equal(result.items[0], 1);
+    assert.equal(result.total, 33);
+    assert.equal(result.totalPages, 2);
+    assert.equal(result.hasMore, true);
+  });
+
+  test('the last page is short and has no more', () => {
+    const result = paginate(items, 2, 24);
+    assert.deepEqual(result.items, [25, 26, 27, 28, 29, 30, 31, 32, 33]);
+    assert.equal(result.hasMore, false);
+  });
+
+  test('every page together is the whole list, once, in order', () => {
+    const seen: number[] = [];
+    for (let page = 1; page <= 4; page++) seen.push(...paginate(items, page, 10).items);
+    assert.deepEqual(seen, items);
+  });
+
+  test('an exact multiple has no empty trailing page', () => {
+    const result = paginate([1, 2, 3, 4], 2, 2);
+    assert.deepEqual(result.items, [3, 4]);
+    assert.equal(result.hasMore, false);
+    assert.equal(result.totalPages, 2);
+  });
+
+  test('a page past the end is empty but still reports the total', () => {
+    const result = paginate(items, 9, 24);
+    assert.deepEqual(result.items, []);
+    assert.equal(result.total, 33);
+    assert.equal(result.hasMore, false);
+  });
+
+  test('an empty list', () => {
+    const result = paginate([], 1, 24);
+    assert.deepEqual(result.items, []);
+    assert.equal(result.total, 0);
+    assert.equal(result.totalPages, 0);
+    assert.equal(result.hasMore, false);
+  });
+});
+
+describe('resolveExportClass', () => {
+  test('finds a folder by its key (what the page sends)', () => {
+    assert.equal(resolveExportClass('gray_leaf_spot')?.folder, 'Gray_Leaf_Spot');
+    assert.equal(resolveExportClass('healthy')?.folder, 'Healthy_Corn_Leaf');
+  });
+
+  test('finds a folder by its ZIP folder name', () => {
+    assert.equal(resolveExportClass('Southern_Rust')?.key, 'southern_rust');
+    assert.equal(resolveExportClass('Northern_Leaf_Blight')?.key, 'northern_leaf_blight');
+  });
+
+  test('is an exact match: no case folding, no partial match', () => {
+    assert.equal(resolveExportClass('SOUTHERN_RUST'), undefined);
+    assert.equal(resolveExportClass('southern_rust '), undefined);
+    assert.equal(resolveExportClass('southern'), undefined);
+    assert.equal(resolveExportClass(''), undefined);
+  });
+
+  test('the old Unknown folder no longer exists', () => {
+    assert.equal(resolveExportClass('unknown'), undefined);
+    assert.equal(resolveExportClass('Unknown_or_Low_Confidence'), undefined);
+  });
+});
+
+describe('hasPhotoExtension', () => {
+  test('accepts the photo types, any case, with or without a folder', () => {
+    for (const name of ['a.jpg', 'A.JPG', 'uploads/b.jpeg', 'c.png', 'uploads/d.WEBP']) {
+      assert.equal(hasPhotoExtension(name), true, name);
+    }
+  });
+
+  test('rejects anything else', () => {
+    for (const name of ['a.gif', 'a.svg', 'a.html', 'a', 'a.jpg.exe', '']) {
+      assert.equal(hasPhotoExtension(name), false, name);
+    }
   });
 });

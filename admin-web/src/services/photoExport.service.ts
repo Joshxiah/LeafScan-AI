@@ -9,6 +9,7 @@
  */
 
 import { api, getToken } from './api';
+import { mediaUrl } from './media';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL as string;
 
@@ -17,16 +18,14 @@ export interface PhotoFilters {
   from?: string;
   to?: string;
   barangay?: string;
-  /** Leave out photos below this confidence (0-100). */
-  minConfidence?: number;
-  /** Unreviewed photos below this (0-100) go to the Unknown folder. */
-  threshold: number;
+  /** Unreviewed photos below this confidence (0-100) are left out. Reviewed photos ignore it. */
+  minConfidence: number;
   /** Only photos a farmer attached to a CAO report. */
   reportedOnly: boolean;
 }
 
 export interface PhotoGroup {
-  /** class_label, or 'unknown'. */
+  /** class_label, e.g. 'southern_rust'. */
   key: string;
   label: string;
   /** The folder name inside the ZIP. */
@@ -39,12 +38,17 @@ export interface PhotoGroup {
 }
 
 export interface PhotoSummary {
+  /** Photos in the 4 folders (what "Download All" contains). */
   total: number;
   totalBytes: number;
   missing: number;
+  /** Photos matching the filters that are NOT in any folder (unreviewed below minConfidence, or no usable label). */
+  leftOut: number;
   /** Most photos one ZIP may hold (set on the server). */
   maxPhotos: number;
-  lowConfidenceThreshold: number;
+  /** The Min confidence the server applied to unreviewed photos. */
+  minConfidence: number;
+  /** Always the same 4 folders, even when one is empty. */
   groups: PhotoGroup[];
 }
 
@@ -53,10 +57,7 @@ function filterParams(filters: PhotoFilters): URLSearchParams {
   if (filters.from) params.set('from', filters.from);
   if (filters.to) params.set('to', filters.to);
   if (filters.barangay) params.set('barangay', filters.barangay);
-  if (filters.minConfidence !== undefined) {
-    params.set('minConfidence', String(filters.minConfidence));
-  }
-  params.set('threshold', String(filters.threshold));
+  params.set('minConfidence', String(filters.minConfidence));
   if (filters.reportedOnly) params.set('reportedOnly', '1');
   return params;
 }
@@ -64,6 +65,73 @@ function filterParams(filters: PhotoFilters): URLSearchParams {
 /** GET /api/photo-export/summary - photo count and size per disease folder. */
 export function getPhotoSummary(filters: PhotoFilters): Promise<PhotoSummary> {
   return api.get<PhotoSummary>(`/photo-export/summary?${filterParams(filters)}`);
+}
+
+export type ReviewStatus = 'unreviewed' | 'confirmed' | 'corrected';
+
+/** One photo in the "view photos" modal. */
+export interface FolderPhoto {
+  /** The scan id. */
+  id: number;
+  /** Admin-only image route (a path on the backend - turn it into a URL with photoImageSrc). */
+  imageUrl: string;
+  /** The name this photo has inside the ZIP. */
+  fileName: string;
+  /** The photo's final label = its folder (a CAO correction wins). */
+  label: string;
+  classLabel: string;
+  /** What the model predicted, even if a reviewer changed it. */
+  predictedLabel: string | null;
+  predictedClass: string;
+  /** 0-100. */
+  confidence: number;
+  /** ISO 8601. */
+  detectedAt: string;
+  barangay: string | null;
+  farmerId: number;
+  reviewStatus: ReviewStatus;
+  /** Only when a reviewer corrected it: the model's original label. */
+  correctedFrom: string | null;
+  /** false = the image file is gone from the server. */
+  fileAvailable: boolean;
+}
+
+export interface FolderPage {
+  key: string | null;
+  label: string | null;
+  folder: string | null;
+  /** Every photo in the folder under these filters - equals the count in the table. */
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  hasMore: boolean;
+  minConfidence: number;
+  photos: FolderPhoto[];
+}
+
+/** How many photos the modal loads per page. */
+export const FOLDER_PAGE_SIZE = 24;
+
+/**
+ * GET /api/photo-export/folder/:folder - one page of the photos in one
+ * folder. Same filters as the summary and the ZIP, so the numbers agree.
+ * `folderKey` is a PhotoGroup.key.
+ */
+export function getFolderPhotos(
+  filters: PhotoFilters,
+  folderKey: string,
+  page: number
+): Promise<FolderPage> {
+  const params = filterParams(filters);
+  params.set('page', String(page));
+  params.set('limit', String(FOLDER_PAGE_SIZE));
+  return api.get<FolderPage>(`/photo-export/folder/${encodeURIComponent(folderKey)}?${params}`);
+}
+
+/** A URL an <img> can load (the login token rides along as ?token=, like /uploads). */
+export function photoImageSrc(photo: Pick<FolderPhoto, 'imageUrl'>): string | null {
+  return mediaUrl(photo.imageUrl);
 }
 
 /**

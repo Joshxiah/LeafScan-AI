@@ -11,14 +11,11 @@ import path from 'path';
 
 import { ApiError } from './ApiError';
 
-/** Folder for scans with no usable label, or an unreviewed low-confidence one. */
-export const UNKNOWN_FOLDER = 'Unknown_or_Low_Confidence';
-
-/** Bucket key of the unknown folder (a class_label can never be "unknown": labels are snake_case from the model). */
-export const UNKNOWN_KEY = 'unknown';
-
-/** Default for "below this %, an unreviewed scan is not trusted as a label". */
-export const DEFAULT_LOW_CONFIDENCE_THRESHOLD = 70;
+/**
+ * Default for "Min confidence": an UNREVIEWED photo is exported only when
+ * the model was at least this sure (0-100). CAO-reviewed photos ignore it.
+ */
+export const DEFAULT_MIN_CONFIDENCE = 70;
 
 const ALLOWED_PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.webp'];
 
@@ -31,10 +28,8 @@ export interface ExportFilters {
   from?: string;
   to?: string;
   barangay?: string;
-  /** Drop photos below this confidence (0-100) entirely. */
-  minConfidence?: number;
-  /** Unreviewed photos below this confidence (0-100) go to the Unknown folder. */
-  lowConfidenceThreshold: number;
+  /** Unreviewed photos below this confidence (0-100) are left out. Reviewed photos ignore it. */
+  minConfidence: number;
   /** Only photos a farmer attached to a CAO report. */
   reportedOnly: boolean;
 }
@@ -83,123 +78,166 @@ export function parseExportFilters(query: Record<string, unknown>): ExportFilter
     from,
     to,
     barangay,
-    minConfidence: parsePercent('minConfidence', query.minConfidence),
-    lowConfidenceThreshold:
-      parsePercent('threshold', query.threshold) ?? DEFAULT_LOW_CONFIDENCE_THRESHOLD,
+    minConfidence: parsePercent('minConfidence', query.minConfidence) ?? DEFAULT_MIN_CONFIDENCE,
     reportedOnly: reported === '1' || reported === 'true',
   };
 }
 
 // ------------------------------------------------------------
-// Which folder does a scan belong in?
+// Paging through ONE folder (the "view photos" modal)
 // ------------------------------------------------------------
 
-/** The columns of one scan that decide its folder. */
-export interface ScanLabelInput {
+export const DEFAULT_FOLDER_PAGE_SIZE = 24;
+export const MAX_FOLDER_PAGE_SIZE = 60;
+
+/** Validates ?page= (default 1) and ?limit= (default 24, at most 60). Throws a 400 ApiError. */
+export function parsePaging(query: Record<string, unknown>): { page: number; limit: number } {
+  const pageText = single(query.page);
+  const limitText = single(query.limit);
+
+  const page = pageText === undefined ? 1 : Number(pageText);
+  if (!Number.isInteger(page) || page < 1) {
+    throw ApiError.badRequest('page must be a whole number, 1 or more');
+  }
+
+  const limit = limitText === undefined ? DEFAULT_FOLDER_PAGE_SIZE : Number(limitText);
+  if (!Number.isInteger(limit) || limit < 1 || limit > MAX_FOLDER_PAGE_SIZE) {
+    throw ApiError.badRequest(`limit must be a whole number from 1 to ${MAX_FOLDER_PAGE_SIZE}`);
+  }
+
+  return { page, limit };
+}
+
+/** One page (1-based) of `items`, plus the totals the client needs to keep paging. */
+export function paginate<T>(
+  items: readonly T[],
+  page: number,
+  limit: number
+): { items: T[]; total: number; page: number; limit: number; totalPages: number; hasMore: boolean } {
+  const total = items.length;
+  const start = (page - 1) * limit;
+  return {
+    items: items.slice(start, start + limit),
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    hasMore: start + limit < total,
+  };
+}
+
+// ------------------------------------------------------------
+// The 4 folders, and which photos go in them
+// ------------------------------------------------------------
+
+/**
+ * The ONLY folders the export has. They are fixed on purpose and NOT read
+ * from the diseases table: the export must always be exactly these four,
+ * even if the disease library grows or a display name is edited. (The
+ * model's fifth label, "not_corn", is not a disease and has no folder.)
+ * Alphabetical by label, which is the order the admin page lists them in.
+ */
+export const EXPORT_CLASSES = [
+  { key: 'gray_leaf_spot', label: 'Gray Leaf Spot', folder: 'Gray_Leaf_Spot' },
+  { key: 'healthy', label: 'Healthy Corn Leaf', folder: 'Healthy_Corn_Leaf' },
+  { key: 'northern_leaf_blight', label: 'Northern Leaf Blight', folder: 'Northern_Leaf_Blight' },
+  { key: 'southern_rust', label: 'Southern Rust', folder: 'Southern_Rust' },
+] as const;
+
+export type ExportClass = (typeof EXPORT_CLASSES)[number];
+
+/** The export class for a class_label, or undefined for anything else (null, '', 'not_corn', ...). */
+export function findExportClass(classLabel: string | null | undefined): ExportClass | undefined {
+  return EXPORT_CLASSES.find((exportClass) => exportClass.key === classLabel);
+}
+
+/**
+ * Which folder does "gray_leaf_spot" (the key the admin page sends) or
+ * "Gray_Leaf_Spot" (the folder name inside the ZIP) mean? Exact match only,
+ * no case folding or partial matching. undefined when it is neither.
+ */
+export function resolveExportClass(folderOrKey: string): ExportClass | undefined {
+  return (
+    EXPORT_CLASSES.find((exportClass) => exportClass.folder === folderOrKey) ??
+    EXPORT_CLASSES.find((exportClass) => exportClass.key === folderOrKey)
+  );
+}
+
+export type ReviewStatus = 'unreviewed' | 'confirmed' | 'corrected';
+
+/** The columns of one scan that decide whether (and where) its photo is exported. */
+export interface ScanForExport {
   predictedClass: string | null;
-  /** diseases.display_name for predictedClass, or null if that class is not in the library. */
-  predictedDisplayName: string | null;
-  reviewStatus: 'unreviewed' | 'confirmed' | 'corrected';
+  reviewStatus: ReviewStatus;
   correctedClass: string | null;
-  correctedDisplayName: string | null;
   confidence: number;
 }
 
-export interface ScanBucket {
-  /** The class_label the photo is filed under, or UNKNOWN_KEY. */
-  key: string;
-  /** Human-readable name of the bucket (display_name, or a fixed text for unknown). */
-  label: string;
-}
-
-export const UNKNOWN_LABEL = 'Unknown / low confidence';
-
-/**
- * The label a scan "really" has: the CAO's correction when there is one,
- * otherwise the model's prediction. null when that class is missing or is
- * not in the disease library (so it has no display name).
- */
-export function effectiveLabel(scan: ScanLabelInput): ScanBucket | null {
-  const useCorrection = scan.reviewStatus === 'corrected' && !!scan.correctedClass;
-  const key = useCorrection ? scan.correctedClass : scan.predictedClass;
-  const label = useCorrection ? scan.correctedDisplayName : scan.predictedDisplayName;
-  return key && label ? { key, label } : null;
+export interface ExportDecision {
+  /** The folder the photo goes in: the scan's FINAL label. */
+  exportClass: ExportClass;
+  /** A CAO reviewer confirmed or corrected it. */
+  reviewed: boolean;
+  /** Only for a CAO-corrected photo: the class the model first predicted. Otherwise null. */
+  originalPrediction: string | null;
 }
 
 /**
- * Decides the bucket (= folder) for one scan.
+ * THE rule for what goes in the export. Every number the admin page shows,
+ * every ZIP and metadata.csv is built from this one function, so they
+ * cannot disagree.
  *
- *  - A CAO "corrected" scan uses the CORRECTED class: a human has
- *    verified it, which makes it a better label than the model's guess.
- *  - A CAO-reviewed scan (confirmed or corrected) is trusted whatever its
- *    confidence, so it skips the low-confidence rule.
- *  - Otherwise a scan below `lowConfidenceThreshold` is not trusted.
- *  - No label, or a label the disease library does not know, is Unknown.
+ *  1. A CAO-reviewed photo (confirmed or corrected) is ALWAYS included,
+ *     whatever its confidence, in the folder of its final label: the
+ *     corrected class if it was changed, otherwise the model's class.
+ *  2. An unreviewed photo is included only when the model's class is one
+ *     of the 4 AND its confidence is at or above `minConfidence`.
+ *  3. Everything else returns null = left out: not in any folder, not in
+ *     any ZIP, not counted in the folder totals.
+ *
+ * "Corrected" with no (or an unknown) corrected class has no usable final
+ * label, so it is left out rather than falling back to the model's class:
+ * the reviewer said that class was wrong.
  */
-export function bucketForScan(scan: ScanLabelInput, lowConfidenceThreshold: number): ScanBucket {
-  const unknown: ScanBucket = { key: UNKNOWN_KEY, label: UNKNOWN_LABEL };
+export function decideExport(scan: ScanForExport, minConfidence: number): ExportDecision | null {
+  const corrected = scan.reviewStatus === 'corrected';
+  const reviewed = corrected || scan.reviewStatus === 'confirmed';
 
-  const label = effectiveLabel(scan);
-  if (!label) return unknown;
+  const exportClass = findExportClass(corrected ? scan.correctedClass : scan.predictedClass);
+  if (!exportClass) return null;
 
-  const humanReviewed = scan.reviewStatus === 'confirmed' || scan.reviewStatus === 'corrected';
-  if (!humanReviewed && scan.confidence < lowConfidenceThreshold) return unknown;
+  // Written as !(x >= y) so a missing / NaN confidence is left out, never let in.
+  if (!reviewed && !(scan.confidence >= minConfidence)) return null;
 
-  return label;
+  return { exportClass, reviewed, originalPrediction: corrected ? scan.predictedClass : null };
+}
+
+/**
+ * Splits scans into the ones that go in the export (each with its
+ * decision) and a count of the ones left out. included + leftOut always
+ * equals scans.length.
+ */
+export function partitionScans<T extends ScanForExport>(
+  scans: readonly T[],
+  minConfidence: number
+): { included: { scan: T; decision: ExportDecision }[]; leftOut: number } {
+  const included: { scan: T; decision: ExportDecision }[] = [];
+  let leftOut = 0;
+  for (const scan of scans) {
+    const decision = decideExport(scan, minConfidence);
+    if (decision) included.push({ scan, decision });
+    else leftOut += 1;
+  }
+  return { included, leftOut };
 }
 
 // ------------------------------------------------------------
 // Names
 // ------------------------------------------------------------
 
-/**
- * "Southern Rust" -> "Southern_Rust". Letters and digits only, words
- * joined with single underscores, so the name is safe on Windows,
- * macOS and Linux and inside a ZIP (no spaces, slashes, dots or accents).
- */
-export function sanitizeFolderName(name: string): string {
-  const cleaned = name
-    .normalize('NFKD')
-    .replace(/[̀-ͯ]/g, '') // strip accents: "Niño" -> "Nino"
-    .replace(/[^A-Za-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .slice(0, 60)
-    .replace(/_+$/g, '');
-  return cleaned || 'Unnamed';
-}
-
-/**
- * Gives every bucket its own folder name. Two diseases can share a
- * display_name (it is not unique in the database), and a display_name
- * could even sanitize to the Unknown folder's name - either would
- * silently pour two classes into one folder, so the later one gets its
- * class_label appended.
- */
-export function assignFolders(buckets: ScanBucket[]): Map<string, string> {
-  const folders = new Map<string, string>();
-  const used = new Set<string>([UNKNOWN_FOLDER.toLowerCase()]);
-
-  for (const bucket of buckets) {
-    if (folders.has(bucket.key)) continue;
-
-    if (bucket.key === UNKNOWN_KEY) {
-      folders.set(bucket.key, UNKNOWN_FOLDER);
-      continue;
-    }
-
-    let folder = sanitizeFolderName(bucket.label);
-    if (used.has(folder.toLowerCase())) {
-      folder = `${folder}_${sanitizeFolderName(bucket.key)}`;
-    }
-    let candidate = folder;
-    for (let n = 2; used.has(candidate.toLowerCase()); n++) {
-      candidate = `${folder}_${n}`;
-    }
-    used.add(candidate.toLowerCase());
-    folders.set(bucket.key, candidate);
-  }
-
-  return folders;
+/** True when a stored image path ends in a photo extension (jpg, jpeg, png, webp). */
+export function hasPhotoExtension(storedImagePath: string): boolean {
+  return ALLOWED_PHOTO_EXTENSIONS.includes(path.extname(storedImagePath).toLowerCase());
 }
 
 /** The UTC calendar day of a scan, 'YYYY-MM-DD'. */
