@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { BARANGAYS } from '../constants/barangays';
 import { ApiError } from './ApiError';
 import { findBrandName } from './brandNames';
+import { isValidIsoDate } from './manilaDate';
 
 /**
  * An agriculturist's service area: every barangay they cover, each one
@@ -279,11 +280,39 @@ export const reportStatusSchema = z.object({
    */
   agriculturistId: z.number().int().positive().nullable().optional(),
   /**
+   * The day of the agriculturist's field visit, 'YYYY-MM-DD' (a calendar
+   * day in Manila, no time). Required when a NEW agriculturist is assigned.
+   * Omit to leave the recorded date alone; `null` clears it.
+   */
+  assignedDate: z
+    .string()
+    .trim()
+    .refine(isValidIsoDate, 'Pick a valid date (YYYY-MM-DD)')
+    .nullable()
+    .optional(),
+  /**
    * Legacy free-text agriculturist name. Superseded by
    * `agriculturistId`; kept so older mobile builds keep working.
    */
   agriculturist: z.string().trim().max(150).optional(),
 });
+
+/**
+ * Query for GET /api/agriculturists/schedule: the visits between two
+ * days (inclusive), both 'YYYY-MM-DD'. Capped so a typo cannot ask for
+ * years of rows at once.
+ */
+export const scheduleQuerySchema = z
+  .object({
+    from: z.string().trim().refine(isValidIsoDate, 'from must be a date (YYYY-MM-DD)'),
+    to: z.string().trim().refine(isValidIsoDate, 'to must be a date (YYYY-MM-DD)'),
+  })
+  .refine((range) => range.from <= range.to, { message: 'from must not be after to' })
+  .refine(
+    (range) =>
+      (Date.parse(`${range.to}T00:00:00Z`) - Date.parse(`${range.from}T00:00:00Z`)) / 86_400_000 <= 400,
+    { message: 'Ask for at most about a year at a time' }
+  );
 
 /**
  * One farm plot ("luna"). A farmer can work several across different
@@ -622,6 +651,7 @@ export type AdminResetPasswordInput = z.infer<typeof adminResetPasswordSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type CreateReportInput = z.infer<typeof createReportSchema>;
 export type ReportStatusInput = z.infer<typeof reportStatusSchema>;
+export type ScheduleQueryInput = z.infer<typeof scheduleQuerySchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 
 export function validate<T>(schema: z.ZodType<T>, data: unknown): T {

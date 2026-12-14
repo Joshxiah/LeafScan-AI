@@ -103,6 +103,9 @@ export async function getReport(req: Request, res: Response): Promise<void> {
 /**
  * PATCH /api/reports/:id/status
  * CAO admin only. Advances a report through its field-assessment lifecycle.
+ * Body may also carry `agriculturistId` + `assignedDate` ('YYYY-MM-DD') to book a
+ * field visit: 409 AGRICULTURIST_BOOKED when that agriculturist already has a
+ * report on that day.
  */
 export async function updateReportStatus(req: Request, res: Response): Promise<void> {
   if (!req.user) {
@@ -122,7 +125,8 @@ export async function updateReportStatus(req: Request, res: Response): Promise<v
     req.user.userId,
     input.message || undefined,
     input.agriculturistId,
-    input.agriculturist
+    input.agriculturist,
+    input.assignedDate
   );
 
   res.status(200).json({

@@ -1,7 +1,12 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createAgriculturistSchema, updateAgriculturistSchema } from './validation';
+import {
+  createAgriculturistSchema,
+  reportStatusSchema,
+  scheduleQuerySchema,
+  updateAgriculturistSchema,
+} from './validation';
 
 describe('agriculturist service area (barangays)', () => {
   it('accepts several barangays from the fixed list on create', () => {
@@ -35,5 +40,41 @@ describe('agriculturist service area (barangays)', () => {
 
   it('rejects a single string where a list is expected', () => {
     assert.throws(() => updateAgriculturistSchema.parse({ barangays: 'Danlugan' }));
+  });
+});
+
+describe('assignment date (reportStatusSchema.assignedDate)', () => {
+  const status = 'agriculturist_assigned';
+
+  it('accepts a real YYYY-MM-DD day alongside the agriculturist', () => {
+    const parsed = reportStatusSchema.parse({ status, agriculturistId: 3, assignedDate: '2026-12-15' });
+    assert.equal(parsed.assignedDate, '2026-12-15');
+  });
+
+  it('leaves it undefined when not sent, and allows null to clear it', () => {
+    assert.equal(reportStatusSchema.parse({ status }).assignedDate, undefined);
+    assert.equal(reportStatusSchema.parse({ status, assignedDate: null }).assignedDate, null);
+  });
+
+  it('rejects impossible or badly formatted dates', () => {
+    for (const assignedDate of ['2026-02-30', '15/12/2026', '2026-12-15T10:00:00Z', 'tomorrow', '']) {
+      assert.throws(() => reportStatusSchema.parse({ status, agriculturistId: 3, assignedDate }), assignedDate);
+    }
+  });
+});
+
+describe('schedule query (GET /agriculturists/schedule)', () => {
+  it('accepts a month range', () => {
+    assert.deepEqual(scheduleQuerySchema.parse({ from: '2026-12-01', to: '2026-12-31' }), {
+      from: '2026-12-01',
+      to: '2026-12-31',
+    });
+  });
+
+  it('rejects a reversed range, a bad date, or a huge span', () => {
+    assert.throws(() => scheduleQuerySchema.parse({ from: '2026-12-31', to: '2026-12-01' }));
+    assert.throws(() => scheduleQuerySchema.parse({ from: '2026-12-01', to: 'later' }));
+    assert.throws(() => scheduleQuerySchema.parse({ from: '2020-01-01', to: '2026-12-31' }));
+    assert.throws(() => scheduleQuerySchema.parse({ from: '2026-12-01' }));
   });
 });

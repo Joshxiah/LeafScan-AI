@@ -13,6 +13,7 @@ import { ResultSetHeader, RowDataPacket } from 'mysql2';
 import { pool } from '../config/database';
 import { ApiError } from '../utils/ApiError';
 import { CreateReportInput } from '../utils/validation';
+import { formatLongDate, manilaToday } from '../utils/manilaDate';
 import * as notificationService from './notification.service';
 
 export type ReportStatus =
@@ -77,6 +78,10 @@ export interface ReportDetail extends ReportSummary {
   caoMessage: string | null;
   assignedAgriculturistId: number | null;
   assignedAgriculturist: string | null;
+  /** Day of the agriculturist's visit, 'YYYY-MM-DD' (Manila calendar day); null = none set. */
+  assignedDate: string | null;
+  /** The admin who made the current assignment. */
+  assignedByName: string | null;
   reviewedByName: string | null;
   reviewedAt: Date | null;
 }
@@ -99,6 +104,8 @@ interface ReportRow extends RowDataPacket {
   cao_message: string | null;
   assigned_agriculturist_id: number | null;
   assigned_agriculturist: string | null;
+  assigned_date: string | null;
+  assigned_by_name: string | null;
   reviewed_by_name: string | null;
   reviewed_at: Date | null;
   image_count: number;
@@ -166,6 +173,8 @@ function toDetail(row: ReportRow, images: ReportImageRow[]): ReportDetail {
     assignedAgriculturistId:
       row.assigned_agriculturist_id === null ? null : Number(row.assigned_agriculturist_id),
     assignedAgriculturist: row.assigned_agriculturist,
+    assignedDate: row.assigned_date,
+    assignedByName: row.assigned_by_name,
     reviewedByName: row.reviewed_by_name,
     reviewedAt: row.reviewed_at,
   };
@@ -182,12 +191,15 @@ const SELECT_REPORT = `
     r.status, r.is_read, r.cao_message,
     r.assigned_agriculturist_id,
     COALESCE(ag.full_name, r.assigned_agriculturist) AS assigned_agriculturist,
+    DATE_FORMAT(r.assigned_date, '%Y-%m-%d') AS assigned_date,
+    assigner.full_name AS assigned_by_name,
     reviewer.full_name AS reviewed_by_name,
     r.reviewed_at, r.created_at,
     (SELECT COUNT(*) FROM report_images ri WHERE ri.report_id = r.id) AS image_count
   FROM reports r
   JOIN users u ON u.id = r.farmer_id
   LEFT JOIN users reviewer ON reviewer.id = r.reviewed_by
+  LEFT JOIN users assigner ON assigner.id = r.assigned_by
   LEFT JOIN agriculturists ag ON ag.id = r.assigned_agriculturist_id
 `;
 
@@ -394,10 +406,23 @@ export async function markReportRead(id: number, adminId: number): Promise<void>
   await notificationService.markReadByReport(adminId, id);
 }
 
+function bookedMessage(name: string | null, isoDate: string): string {
+  return (
+    `${name ?? 'That agriculturist'} is already booked on ${formatLongDate(isoDate)}. ` +
+    'An agriculturist can have only one assignment per day - pick another date or another agriculturist.'
+  );
+}
+
 /**
  * Moves a report along its lifecycle, records the CAO's optional
  * message, and notifies the farmer. `reviewed_by`/`reviewed_at`
  * track who last acted and when.
+ *
+ * It also owns the agriculturist assignment: WHO (`agriculturistId`)
+ * and WHEN (`assignedDate`, a Manila calendar day). One agriculturist
+ * can hold only one report per day - checked here with a clear 409,
+ * and backed by the unique index uq_reports_agriculturist_date so two
+ * simultaneous requests cannot both win.
  */
 export async function updateReportStatus(
   id: number,
@@ -405,11 +430,15 @@ export async function updateReportStatus(
   reviewerId: number,
   message?: string,
   agriculturistId?: number | null,
-  agriculturist?: string
+  agriculturist?: string,
+  assignedDate?: string | null
 ): Promise<void> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT r.farmer_id, r.assigned_agriculturist, u.full_name AS farmer_name
-     FROM reports r JOIN users u ON u.id = r.farmer_id
+    `SELECT r.farmer_id, r.assigned_agriculturist, r.assigned_agriculturist_id,
+            DATE_FORMAT(r.assigned_date, '%Y-%m-%d') AS assigned_date,
+            u.full_name AS farmer_name
+     FROM reports r
+     JOIN users u ON u.id = r.farmer_id
      WHERE r.id = ? LIMIT 1`,
     [id]
   );
@@ -418,18 +447,26 @@ export async function updateReportStatus(
     throw ApiError.notFound('Report not found');
   }
 
-  // Does this update touch the assigned agriculturist, and if so with
-  // what id + name? `agriculturistId` is the modern path (a pick from
-  // the CAO directory): a number assigns, `null` clears, `undefined`
-  // leaves it. `agriculturist` is a legacy free-text name kept for
-  // older callers and only consulted when no id was sent.
-  let touchAgriculturist = false;
-  let agriculturistIdValue: number | null = null;
-  let agriculturistNameValue: string | null = null;
+  // ---- The assignment as it stands, and as this update would leave it ----
+  const prevId: number | null =
+    report.assigned_agriculturist_id === null ? null : Number(report.assigned_agriculturist_id);
+  const prevDate: string | null = (report.assigned_date as string | null) ?? null;
+
+  // Does this update touch the assignment? `agriculturistId` is the
+  // modern path (a pick from the CAO directory): a number assigns,
+  // `null` clears, `undefined` leaves it. `agriculturist` is a legacy
+  // free-text name kept for older callers and only consulted when no id
+  // was sent. `assignedDate` moves the visit day.
+  let touch = false;
+  let nextId: number | null = prevId;
+  let nextName: string | null = (report.assigned_agriculturist as string | null) ?? null;
 
   if (agriculturistId !== undefined) {
-    touchAgriculturist = true;
-    if (agriculturistId !== null) {
+    touch = true;
+    if (agriculturistId === null) {
+      nextId = null;
+      nextName = null;
+    } else {
       const [agRows] = await pool.query<RowDataPacket[]>(
         `SELECT full_name FROM agriculturists WHERE id = ? LIMIT 1`,
         [agriculturistId]
@@ -440,33 +477,77 @@ export async function updateReportStatus(
           'AGRICULTURIST_NOT_FOUND'
         );
       }
-      agriculturistIdValue = agriculturistId;
-      agriculturistNameValue = agRows[0].full_name as string;
+      nextId = agriculturistId;
+      nextName = agRows[0].full_name as string;
     }
   } else if (agriculturist !== undefined) {
-    touchAgriculturist = true;
-    agriculturistNameValue = agriculturist.trim() ? agriculturist.trim() : null;
+    touch = true;
+    nextId = null;
+    nextName = agriculturist.trim() ? agriculturist.trim() : null;
   }
 
-  const effectiveAgriculturist = touchAgriculturist
-    ? agriculturistNameValue
-    : ((report.assigned_agriculturist as string | null) ?? null);
+  let nextDate: string | null = prevDate;
+  if (assignedDate !== undefined) {
+    touch = true;
+    nextDate = assignedDate;
+  }
+  // A visit day only means something for an agriculturist in the directory.
+  if (nextId === null) nextDate = null;
+
+  const agChanged = nextId !== prevId;
+  const dateChanged = nextDate !== prevDate;
 
   // "Agriculturist Assigned" without anyone actually assigned is a
   // contradiction - block it here so the API can't be pushed into
   // that state even if the admin UI's own guard is bypassed.
-  if (status === 'agriculturist_assigned' && !effectiveAgriculturist) {
+  if (status === 'agriculturist_assigned' && !nextName) {
     throw ApiError.badRequest(
       'Pick an agriculturist before marking this report Agriculturist Assigned.',
       'AGRICULTURIST_REQUIRED'
     );
   }
 
+  // Every NEW assignment needs a day (an unchanged legacy one, made
+  // before the calendar existed, may still have none).
+  if (nextId !== null && nextDate === null && (agChanged || status === 'agriculturist_assigned')) {
+    throw ApiError.badRequest(
+      'Pick the date of the visit before assigning an agriculturist.',
+      'ASSIGN_DATE_REQUIRED'
+    );
+  }
+
+  // New or moved booking: not in the past, and not already taken.
+  if (nextId !== null && nextDate !== null && (agChanged || dateChanged)) {
+    if (nextDate < manilaToday()) {
+      throw ApiError.badRequest(
+        'The visit date cannot be in the past. Pick today or a later day.',
+        'ASSIGN_DATE_PAST'
+      );
+    }
+    const [clash] = await pool.query<RowDataPacket[]>(
+      `SELECT id FROM reports
+       WHERE assigned_agriculturist_id = ? AND assigned_date = ? AND id <> ?
+       LIMIT 1`,
+      [nextId, nextDate, id]
+    );
+    if (clash.length > 0) {
+      throw ApiError.conflict(bookedMessage(nextName, nextDate), 'AGRICULTURIST_BOOKED');
+    }
+  }
+
+  const effectiveAgriculturist = nextName;
+
   const sets: string[] = ['status = ?', 'cao_message = ?'];
   const params: (string | number | null)[] = [status, message || null];
-  if (touchAgriculturist) {
-    sets.push('assigned_agriculturist_id = ?', 'assigned_agriculturist = ?');
-    params.push(agriculturistIdValue, agriculturistNameValue);
+  if (touch) {
+    sets.push('assigned_agriculturist_id = ?', 'assigned_agriculturist = ?', 'assigned_date = ?');
+    params.push(nextId, nextName, nextDate);
+    if (nextId === null) {
+      sets.push('assigned_by = NULL');
+    } else if (agChanged || dateChanged) {
+      sets.push('assigned_by = ?');
+      params.push(reviewerId);
+    }
   }
   sets.push(
     'reviewed_by = ?',
@@ -477,10 +558,24 @@ export async function updateReportStatus(
   );
   params.push(reviewerId, reviewerId, id);
 
-  await pool.query<ResultSetHeader>(
-    `UPDATE reports SET ${sets.join(', ')} WHERE id = ?`,
-    params
-  );
+  try {
+    await pool.query<ResultSetHeader>(
+      `UPDATE reports SET ${sets.join(', ')} WHERE id = ?`,
+      params
+    );
+  } catch (error) {
+    // Two admins booking the same agriculturist for the same day at the
+    // same moment: the pre-check above passed for both, the unique index
+    // lets only one through.
+    if (
+      (error as { code?: string }).code === 'ER_DUP_ENTRY' &&
+      nextId !== null &&
+      nextDate !== null
+    ) {
+      throw ApiError.conflict(bookedMessage(nextName, nextDate), 'AGRICULTURIST_BOOKED');
+    }
+    throw error;
+  }
 
   // The acting CAO has plainly seen this report - clear their bell
   // notification(s) for it so the inbox matches the report list.

@@ -12,6 +12,7 @@ import {
   validate,
   createAgriculturistSchema,
   updateAgriculturistSchema,
+  scheduleQuerySchema,
 } from '../utils/validation';
 
 /**
@@ -41,6 +42,18 @@ export async function listAgriculturists(req: Request, res: Response): Promise<v
   });
 
   res.status(200).json({ success: true, data: result });
+}
+
+/**
+ * GET /api/agriculturists/schedule?from=2026-12-01&to=2026-12-31
+ * CAO admin only. Every booked field visit in the range (inclusive), for the
+ * assignment calendar and the "booked on this date" markers.
+ */
+export async function getSchedule(req: Request, res: Response): Promise<void> {
+  const { from, to } = validate(scheduleQuerySchema, req.query);
+  const entries = await agriculturistService.listSchedule(from, to);
+
+  res.status(200).json({ success: true, data: { entries } });
 }
 
 /**

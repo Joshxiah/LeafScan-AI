@@ -54,12 +54,17 @@ export async function getReport(id: number): Promise<ReportDetail> {
  * agriculturist steps, which agriculturist (from the CAO directory)
  * is being sent. `agriculturistId` omitted -> leave as recorded;
  * `null` -> clear it; a number -> assign that agriculturist.
+ *
+ * `assignedDate` ('YYYY-MM-DD', a Manila calendar day) is the day of the
+ * visit; a new assignment needs one. The server answers 409 when that
+ * agriculturist is already booked that day.
  */
 export async function updateReportStatus(
   id: number,
   status: AdminSettableStatus,
   message?: string,
-  agriculturistId?: number | null
+  agriculturistId?: number | null,
+  assignedDate?: string | null
 ): Promise<void> {
-  await api.patch<void>(`/reports/${id}/status`, { status, message, agriculturistId });
+  await api.patch<void>(`/reports/${id}/status`, { status, message, agriculturistId, assignedDate });
 }

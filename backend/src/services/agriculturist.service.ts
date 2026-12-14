@@ -321,3 +321,47 @@ export async function deleteAgriculturist(id: number): Promise<void> {
     throw ApiError.notFound('Agriculturist not found');
   }
 }
+
+/** One booked field visit on the assignment calendar. */
+export interface ScheduleEntry {
+  reportId: number;
+  /** 'YYYY-MM-DD', a Manila calendar day. */
+  assignedDate: string;
+  agriculturistId: number;
+  agriculturistName: string;
+  barangay: string | null;
+  farmerName: string;
+  /** The report's status, e.g. 'agriculturist_assigned'. */
+  status: string;
+}
+
+/**
+ * CAO admin only. Every booked visit from `from` to `to` (inclusive,
+ * both 'YYYY-MM-DD'), earliest first. This one list feeds the month
+ * calendar AND the "already booked" markers in the assign form, so
+ * both always agree with what the database will actually accept.
+ */
+export async function listSchedule(from: string, to: string): Promise<ScheduleEntry[]> {
+  const [rows] = await pool.query<RowDataPacket[]>(
+    `SELECT r.id AS report_id,
+            DATE_FORMAT(r.assigned_date, '%Y-%m-%d') AS assigned_date,
+            ag.id AS agriculturist_id, ag.full_name AS agriculturist_name,
+            r.barangay, u.full_name AS farmer_name, r.status
+     FROM reports r
+     JOIN agriculturists ag ON ag.id = r.assigned_agriculturist_id
+     JOIN users u ON u.id = r.farmer_id
+     WHERE r.assigned_date BETWEEN ? AND ?
+     ORDER BY r.assigned_date ASC, ag.full_name ASC, r.id ASC`,
+    [from, to]
+  );
+
+  return rows.map((row) => ({
+    reportId: Number(row.report_id),
+    assignedDate: row.assigned_date as string,
+    agriculturistId: Number(row.agriculturist_id),
+    agriculturistName: row.agriculturist_name as string,
+    barangay: (row.barangay as string | null) ?? null,
+    farmerName: row.farmer_name as string,
+    status: row.status as string,
+  }));
+}

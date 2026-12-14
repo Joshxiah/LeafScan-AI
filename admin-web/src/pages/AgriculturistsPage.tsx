@@ -8,11 +8,15 @@
  * details, activate / deactivate, or remove one. These are not
  * login accounts - just reference records. A report picks one of
  * these in Report Details once it reaches an "agriculturist" stage.
+ *
+ * Two views: the directory (List) and a month Calendar showing which
+ * agriculturist is assigned to a field visit on which day.
  */
 
 import { useCallback, useEffect, useState } from 'react';
 
 import { AdminLayout } from '../components/layout/AdminLayout';
+import { AssignmentCalendar } from '../components/AssignmentCalendar';
 import { BarangayMultiSelect } from '../components/BarangayMultiSelect';
 import { ApiError } from '../services/api';
 import * as agriculturistService from '../services/agriculturist.service';
@@ -75,7 +79,10 @@ function StatusBadge({ isActive }: { isActive: boolean }) {
   );
 }
 
+type PageView = 'list' | 'calendar';
+
 export function AgriculturistsPage() {
+  const [view, setView] = useState<PageView>('list');
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<AgriculturistAccountStatus | 'all'>('all');
   const [page, setPage] = useState(1);
@@ -125,44 +132,67 @@ export function AgriculturistsPage() {
       {/* ---------- Toolbar ---------- */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search name, phone, email…"
-            className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm focus:border-leaf-500 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              setStatusFilter((prev) => (prev === 'active' ? 'all' : 'active'));
-              setPage(1);
-            }}
-            className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-              statusFilter === 'active'
-                ? 'bg-leaf-600 text-white'
-                : 'bg-white text-gray-600 hover:bg-gray-100'
-            }`}
+          <div
+            role="group"
+            aria-label="View"
+            className="inline-flex rounded-lg border border-gray-200 bg-white p-0.5"
           >
-            Active
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setStatusFilter((prev) => (prev === 'inactive' ? 'all' : 'inactive'));
-              setPage(1);
-            }}
-            className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
-              statusFilter === 'inactive'
-                ? 'bg-leaf-600 text-white'
-                : 'bg-white text-gray-600 hover:bg-gray-100'
-            }`}
-          >
-            Inactive
-          </button>
+            {(['list', 'calendar'] as const).map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => setView(option)}
+                aria-pressed={view === option}
+                className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${
+                  view === option ? 'bg-leaf-600 text-white' : 'text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                {option === 'list' ? 'List' : 'Calendar'}
+              </button>
+            ))}
+          </div>
+          {view === 'list' && (
+            <>
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Search name, phone, email…"
+                className="rounded-lg border border-gray-200 px-3 py-1.5 text-sm focus:border-leaf-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter((prev) => (prev === 'active' ? 'all' : 'active'));
+                  setPage(1);
+                }}
+                className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+                  statusFilter === 'active'
+                    ? 'bg-leaf-600 text-white'
+                    : 'bg-white text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                Active
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStatusFilter((prev) => (prev === 'inactive' ? 'all' : 'inactive'));
+                  setPage(1);
+                }}
+                className={`rounded-full px-4 py-1.5 text-sm font-medium transition-colors ${
+                  statusFilter === 'inactive'
+                    ? 'bg-leaf-600 text-white'
+                    : 'bg-white text-gray-600 hover:bg-gray-100'
+                }`}
+              >
+                Inactive
+              </button>
+            </>
+          )}
         </div>
 
         <button
@@ -174,81 +204,89 @@ export function AgriculturistsPage() {
         </button>
       </div>
 
-      {errorMessage && (
+      {view === 'calendar' && (
+        <div className="mt-4">
+          <AssignmentCalendar />
+        </div>
+      )}
+
+      {view === 'list' && errorMessage && (
         <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3">
           <p className="text-sm text-red-700">{errorMessage}</p>
         </div>
       )}
 
       {/* ---------- Table ---------- */}
-      <div className="mt-4 overflow-hidden rounded-xl border border-gray-200 bg-white">
-        {!agriculturists ? (
-          <div className="flex h-48 items-center justify-center">
-            <div className="h-8 w-8 animate-spin rounded-full border-4 border-leaf-200 border-t-leaf-600" />
-          </div>
-        ) : agriculturists.length === 0 ? (
-          <div className="px-4 py-16 text-center">
-            <p className="text-sm text-gray-500">
-              {search ? 'No agriculturists match your search.' : 'No agriculturists yet.'}
-            </p>
-            <p className="mt-1 text-xs text-gray-400">
-              Use “Add Agriculturist” to build the directory the Reports page picks from.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-gray-200 bg-gray-50 text-xs uppercase tracking-wide text-gray-400">
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Phone</th>
-                  <th className="px-4 py-3 font-medium">Service area</th>
-                  <th className="px-4 py-3 font-medium">Status</th>
-                  <th className="px-4 py-3 font-medium">Added</th>
-                </tr>
-              </thead>
-              <tbody>
-                {agriculturists.map((agriculturist) => (
-                  <tr
-                    key={agriculturist.id}
-                    onClick={() => setSelected(agriculturist)}
-                    className="cursor-pointer border-b border-gray-100 transition-colors last:border-0 hover:bg-gray-100"
-                  >
-                    <td className="px-4 py-3">
-                      <div className="flex items-center gap-2.5">
-                        <Avatar agriculturist={agriculturist} sizeClass="h-8 w-8 text-xs" />
-                        <div>
-                          <p className="font-medium text-gray-900">{agriculturist.fullName}</p>
-                          {agriculturist.email && (
-                            <p className="text-xs text-gray-400">{agriculturist.email}</p>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-4 py-3 text-gray-600">{agriculturist.phoneNumber ?? '—'}</td>
-                    <td
-                      className="px-4 py-3 text-gray-600"
-                      title={agriculturist.barangays.join(', ') || undefined}
-                    >
-                      {formatServiceArea(agriculturist.barangays)}
-                      {agriculturist.municipality ? `, ${agriculturist.municipality}` : ''}
-                    </td>
-                    <td className="px-4 py-3">
-                      <StatusBadge isActive={agriculturist.isActive} />
-                    </td>
-                    <td className="px-4 py-3 text-gray-500">
-                      {formatDate(agriculturist.createdAt)}
-                    </td>
+      {view === 'list' && (
+        <div className="mt-4 overflow-hidden rounded-xl border border-gray-200 bg-white">
+          {!agriculturists ? (
+            <div className="flex h-48 items-center justify-center">
+              <div className="h-8 w-8 animate-spin rounded-full border-4 border-leaf-200 border-t-leaf-600" />
+            </div>
+          ) : agriculturists.length === 0 ? (
+            <div className="px-4 py-16 text-center">
+              <p className="text-sm text-gray-500">
+                {search ? 'No agriculturists match your search.' : 'No agriculturists yet.'}
+              </p>
+              <p className="mt-1 text-xs text-gray-400">
+                Use “Add Agriculturist” to build the directory the Reports page picks from.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-gray-200 bg-gray-50 text-xs uppercase tracking-wide text-gray-400">
+                    <th className="px-4 py-3 font-medium">Name</th>
+                    <th className="px-4 py-3 font-medium">Phone</th>
+                    <th className="px-4 py-3 font-medium">Service area</th>
+                    <th className="px-4 py-3 font-medium">Status</th>
+                    <th className="px-4 py-3 font-medium">Added</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                </thead>
+                <tbody>
+                  {agriculturists.map((agriculturist) => (
+                    <tr
+                      key={agriculturist.id}
+                      onClick={() => setSelected(agriculturist)}
+                      className="cursor-pointer border-b border-gray-100 transition-colors last:border-0 hover:bg-gray-100"
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-2.5">
+                          <Avatar agriculturist={agriculturist} sizeClass="h-8 w-8 text-xs" />
+                          <div>
+                            <p className="font-medium text-gray-900">{agriculturist.fullName}</p>
+                            {agriculturist.email && (
+                              <p className="text-xs text-gray-400">{agriculturist.email}</p>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-gray-600">{agriculturist.phoneNumber ?? '—'}</td>
+                      <td
+                        className="px-4 py-3 text-gray-600"
+                        title={agriculturist.barangays.join(', ') || undefined}
+                      >
+                        {formatServiceArea(agriculturist.barangays)}
+                        {agriculturist.municipality ? `, ${agriculturist.municipality}` : ''}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge isActive={agriculturist.isActive} />
+                      </td>
+                      <td className="px-4 py-3 text-gray-500">
+                        {formatDate(agriculturist.createdAt)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ---------- Pagination ---------- */}
-      {agriculturists && agriculturists.length > 0 && totalPages > 1 && (
+      {view === 'list' && agriculturists && agriculturists.length > 0 && totalPages > 1 && (
         <div className="mt-4 flex items-center justify-between text-sm text-gray-500">
           <p>
             Page {page} of {totalPages} · {total} agriculturist{total === 1 ? '' : 's'}

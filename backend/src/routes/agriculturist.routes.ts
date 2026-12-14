@@ -18,6 +18,12 @@ router.get('/', authenticate, requireAdmin, agriculturistController.listAgricult
 /** POST /api/agriculturists - add an entry. */
 router.post('/', authenticate, requireAdmin, agriculturistController.createAgriculturist);
 
+/**
+ * GET /api/agriculturists/schedule?from=&to= - booked visits for the calendar.
+ * Registered BEFORE "/:id", or Express would read "schedule" as an id.
+ */
+router.get('/schedule', authenticate, requireAdmin, agriculturistController.getSchedule);
+
 /** GET /api/agriculturists/:id */
 router.get('/:id', authenticate, requireAdmin, agriculturistController.getAgriculturist);
 

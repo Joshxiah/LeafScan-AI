@@ -23,6 +23,9 @@ import { downloadExcel, todayStamp } from '../services/excel';
 import { useNotifications } from '../context/NotificationsContext';
 import { formatServiceArea } from '../utils/serviceArea';
 import { FormattedText } from '../components/FormattedText';
+import { VisitDatePicker } from '../components/VisitDatePicker';
+import { useSchedule } from '../hooks/useSchedule';
+import { formatDay, type IsoDate } from '../utils/dates';
 import {
   RISK_NAME,
   STATUS_LABEL,
@@ -447,6 +450,10 @@ function ReportDetailModal({
   const [nextStatus, setNextStatus] = useState<AdminSettableStatus>('under_review');
   const [agriculturistId, setAgriculturistId] = useState<number | null>(null);
   const [agriculturists, setAgriculturists] = useState<AgriculturistSummary[]>([]);
+  // Day of the field visit ('YYYY-MM-DD', a Manila calendar day).
+  const [assignedDate, setAssignedDate] = useState<IsoDate | null>(null);
+  // Bumped after a save (or a 409) so the calendar and the "booked" markers refetch.
+  const [scheduleReload, setScheduleReload] = useState(0);
   const [lightbox, setLightbox] = useState<ReportImage | null>(null);
   const [openDisease, setOpenDisease] = useState<string | null>(null);
 
@@ -469,6 +476,7 @@ function ReportDetailModal({
         setReport(detail);
         setNextStatus(defaultNextStatus(detail.status));
         setAgriculturistId(detail.assignedAgriculturistId ?? null);
+        setAssignedDate(detail.assignedDate ?? null);
         // Auto-expand the first reported disease so photos are one glance away.
         setOpenDisease(detail.diseaseBreakdown[0]?.classLabel ?? null);
         onChanged();
@@ -516,10 +524,43 @@ function ReportDetailModal({
     });
   }, [agriculturists, report?.barangay]);
 
+  // Who is already booked on the chosen day (this report's own booking
+  // does not count against itself). The same list the server checks.
+  const { entries: dayEntries } = useSchedule(assignedDate, assignedDate, scheduleReload);
+  const bookedIds = useMemo(
+    () =>
+      new Set(
+        dayEntries.filter((entry) => entry.reportId !== reportId).map((entry) => entry.agriculturistId)
+      ),
+    [dayEntries, reportId]
+  );
+
+  const pickedAgriculturist =
+    agriculturistId != null ? sortedAgriculturists.find((a) => a.id === agriculturistId) : undefined;
+  const pickedIsBooked = agriculturistId != null && assignedDate != null && bookedIds.has(agriculturistId);
+
+  // A NEW assignment (someone different, or the Assigned step) needs a day.
+  // An old assignment made before the calendar existed may stay without one.
+  const dateRequired =
+    agriculturistRelevant &&
+    agriculturistId != null &&
+    !assignedDate &&
+    (nextStatus === 'agriculturist_assigned' || agriculturistId !== report?.assignedAgriculturistId);
+
   async function handleUpdate() {
     setErrorMessage(null);
     if (nextStatus === 'agriculturist_assigned' && agriculturistId == null) {
       setErrorMessage('Pick an agriculturist before marking this report Agriculturist Assigned.');
+      return;
+    }
+    if (dateRequired) {
+      setErrorMessage('Pick the date of the visit before assigning an agriculturist.');
+      return;
+    }
+    if (pickedIsBooked) {
+      setErrorMessage(
+        `${pickedAgriculturist?.fullName ?? 'That agriculturist'} is already booked on this date. Pick another date or agriculturist.`
+      );
       return;
     }
     setIsUpdating(true);
@@ -528,9 +569,11 @@ function ReportDetailModal({
         reportId,
         nextStatus,
         message.trim() || undefined,
-        agriculturistRelevant ? agriculturistId : undefined
+        agriculturistRelevant ? agriculturistId : undefined,
+        agriculturistRelevant && agriculturistId != null ? assignedDate : undefined
       );
       onChanged();
+      setScheduleReload((n) => n + 1);
       if (nextStatus === 'resolved') {
         onClose();
         return;
@@ -540,10 +583,13 @@ function ReportDetailModal({
       setMessage('');
       setNextStatus(defaultNextStatus(refreshed.status));
       setAgriculturistId(refreshed.assignedAgriculturistId ?? null);
+      setAssignedDate(refreshed.assignedDate ?? null);
     } catch (error) {
       setErrorMessage(
         error instanceof ApiError ? error.message : 'Could not update this report.'
       );
+      // A 409 means someone else booked that day first: show it as booked now.
+      if (error instanceof ApiError && error.status === 409) setScheduleReload((n) => n + 1);
     } finally {
       setIsUpdating(false);
     }
@@ -719,6 +765,16 @@ function ReportDetailModal({
                 <p className="mt-2 text-xs text-gray-600">
                   <span className="font-semibold text-gray-700">Agriculturist:</span>{' '}
                   {report.assignedAgriculturist}
+                  {report.assignedDate && (
+                    <>
+                      {' '}
+                      · <span className="font-semibold text-gray-700">Visit:</span>{' '}
+                      {formatDay(report.assignedDate)}
+                    </>
+                  )}
+                  {report.assignedByName && (
+                    <span className="text-gray-400"> · assigned by {report.assignedByName}</span>
+                  )}
                 </p>
               )}
 
@@ -767,12 +823,14 @@ function ReportDetailModal({
                           </option>
                         )}
                       {sortedAgriculturists.map((a) => (
-                        <option key={a.id} value={a.id}>
+                        // Already booked on the chosen day: greyed out and not pickable.
+                        <option key={a.id} value={a.id} disabled={bookedIds.has(a.id)}>
                           {a.fullName}
                           {a.barangays.length > 0 ? ` — ${formatServiceArea(a.barangays, 2)}` : ''}
                           {report.barangay && a.barangays.includes(report.barangay)
                             ? ' (this barangay)'
                             : ''}
+                          {bookedIds.has(a.id) ? ' — Booked on this date' : ''}
                         </option>
                       ))}
                     </select>
@@ -786,7 +844,36 @@ function ReportDetailModal({
                         Required to mark this report Agriculturist Assigned.
                       </span>
                     )}
+                    {pickedIsBooked && (
+                      <span className="mt-1 block text-xs text-red-600">
+                        {pickedAgriculturist?.fullName ?? 'This agriculturist'} is already booked on{' '}
+                        {formatDay(assignedDate as IsoDate)}. Pick another agriculturist or date.
+                      </span>
+                    )}
                   </label>
+                )}
+
+                {agriculturistRelevant && (
+                  <div>
+                    <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                      Visit date
+                    </span>
+                    <div className="mt-1">
+                      <VisitDatePicker
+                        value={assignedDate}
+                        onChange={setAssignedDate}
+                        agriculturistId={agriculturistId}
+                        agriculturistName={pickedAgriculturist?.fullName ?? report.assignedAgriculturist}
+                        reportId={reportId}
+                        reloadKey={scheduleReload}
+                      />
+                    </div>
+                    {dateRequired && (
+                      <span className="mt-1 block text-xs text-red-600">
+                        Pick the day the agriculturist will visit.
+                      </span>
+                    )}
+                  </div>
                 )}
 
                 <label className="block">
@@ -806,7 +893,9 @@ function ReportDetailModal({
                   type="button"
                   disabled={
                     isUpdating ||
-                    (nextStatus === 'agriculturist_assigned' && agriculturistId == null)
+                    (nextStatus === 'agriculturist_assigned' && agriculturistId == null) ||
+                    dateRequired ||
+                    pickedIsBooked
                   }
                   onClick={handleUpdate}
                   className="w-full rounded-lg bg-leaf-600 py-2.5 text-sm font-semibold text-white hover:bg-leaf-700 disabled:opacity-60"

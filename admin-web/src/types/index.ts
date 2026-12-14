@@ -213,6 +213,10 @@ export interface ReportDetail extends ReportSummary {
   caoMessage: string | null;
   assignedAgriculturistId: number | null;
   assignedAgriculturist: string | null;
+  /** Day of the agriculturist's visit, 'YYYY-MM-DD' (a Manila calendar day); null = none set. */
+  assignedDate: string | null;
+  /** The admin who made the current assignment. */
+  assignedByName: string | null;
   reviewedByName: string | null;
   reviewedAt: string | null;
 }
@@ -339,6 +343,18 @@ export interface ListAgriculturistsResult {
   total: number;
   page: number;
   pageSize: number;
+}
+
+/** Matches ScheduleEntry in backend/src/services/agriculturist.service.ts: one booked field visit. */
+export interface ScheduleEntry {
+  reportId: number;
+  /** 'YYYY-MM-DD', a Manila calendar day. */
+  assignedDate: string;
+  agriculturistId: number;
+  agriculturistName: string;
+  barangay: string | null;
+  farmerName: string;
+  status: ReportStatus;
 }
 
 // ============================================================

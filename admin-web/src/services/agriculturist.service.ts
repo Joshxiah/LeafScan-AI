@@ -10,6 +10,7 @@ import type {
   AgriculturistAccountStatus,
   AgriculturistSummary,
   ListAgriculturistsResult,
+  ScheduleEntry,
 } from '../types';
 
 export interface ListAgriculturistsFilters {
@@ -65,4 +66,15 @@ export async function updateAgriculturist(
 /** DELETE /api/agriculturists/:id */
 export async function deleteAgriculturist(id: number): Promise<void> {
   await api.delete<void>(`/agriculturists/${id}`);
+}
+
+/**
+ * GET /api/agriculturists/schedule?from=&to= - every booked field visit
+ * between two days (inclusive, 'YYYY-MM-DD'), earliest first. One call
+ * feeds the month calendar and the "booked on this date" markers.
+ */
+export async function getSchedule(from: string, to: string): Promise<ScheduleEntry[]> {
+  const params = new URLSearchParams({ from, to });
+  const result = await api.get<{ entries: ScheduleEntry[] }>(`/agriculturists/schedule?${params}`);
+  return result.entries;
 }
