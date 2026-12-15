@@ -80,6 +80,8 @@ export interface ReportDetail extends ReportSummary {
   assignedAgriculturist: string | null;
   /** Day of the agriculturist's visit, 'YYYY-MM-DD' (Manila calendar day); null = none set. */
   assignedDate: string | null;
+  /** Time of day of the visit, 'HH:MM' (24-hour, Manila wall clock); null = no set time. */
+  assignedTime: string | null;
   /** The admin who made the current assignment. */
   assignedByName: string | null;
   reviewedByName: string | null;
@@ -105,6 +107,7 @@ interface ReportRow extends RowDataPacket {
   assigned_agriculturist_id: number | null;
   assigned_agriculturist: string | null;
   assigned_date: string | null;
+  assigned_time: string | null;
   assigned_by_name: string | null;
   reviewed_by_name: string | null;
   reviewed_at: Date | null;
@@ -174,6 +177,7 @@ function toDetail(row: ReportRow, images: ReportImageRow[]): ReportDetail {
       row.assigned_agriculturist_id === null ? null : Number(row.assigned_agriculturist_id),
     assignedAgriculturist: row.assigned_agriculturist,
     assignedDate: row.assigned_date,
+    assignedTime: row.assigned_time,
     assignedByName: row.assigned_by_name,
     reviewedByName: row.reviewed_by_name,
     reviewedAt: row.reviewed_at,
@@ -192,6 +196,7 @@ const SELECT_REPORT = `
     r.assigned_agriculturist_id,
     COALESCE(ag.full_name, r.assigned_agriculturist) AS assigned_agriculturist,
     DATE_FORMAT(r.assigned_date, '%Y-%m-%d') AS assigned_date,
+    TIME_FORMAT(r.assigned_time, '%H:%i') AS assigned_time,
     assigner.full_name AS assigned_by_name,
     reviewer.full_name AS reviewed_by_name,
     r.reviewed_at, r.created_at,
@@ -419,7 +424,8 @@ function bookedMessage(name: string | null, isoDate: string): string {
  * track who last acted and when.
  *
  * It also owns the agriculturist assignment: WHO (`agriculturistId`)
- * and WHEN (`assignedDate`, a Manila calendar day). One agriculturist
+ * and WHEN (`assignedDate`, a Manila calendar day, plus an optional
+ * `assignedTime` of day). One agriculturist
  * can hold only one report per day - checked here with a clear 409,
  * and backed by the unique index uq_reports_agriculturist_date so two
  * simultaneous requests cannot both win.
@@ -431,11 +437,13 @@ export async function updateReportStatus(
   message?: string,
   agriculturistId?: number | null,
   agriculturist?: string,
-  assignedDate?: string | null
+  assignedDate?: string | null,
+  assignedTime?: string | null
 ): Promise<void> {
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT r.farmer_id, r.assigned_agriculturist, r.assigned_agriculturist_id,
             DATE_FORMAT(r.assigned_date, '%Y-%m-%d') AS assigned_date,
+            TIME_FORMAT(r.assigned_time, '%H:%i') AS assigned_time,
             u.full_name AS farmer_name
      FROM reports r
      JOIN users u ON u.id = r.farmer_id
@@ -451,6 +459,7 @@ export async function updateReportStatus(
   const prevId: number | null =
     report.assigned_agriculturist_id === null ? null : Number(report.assigned_agriculturist_id);
   const prevDate: string | null = (report.assigned_date as string | null) ?? null;
+  const prevTime: string | null = (report.assigned_time as string | null) ?? null;
 
   // Does this update touch the assignment? `agriculturistId` is the
   // modern path (a pick from the CAO directory): a number assigns,
@@ -494,8 +503,17 @@ export async function updateReportStatus(
   // A visit day only means something for an agriculturist in the directory.
   if (nextId === null) nextDate = null;
 
+  let nextTime: string | null = prevTime;
+  if (assignedTime !== undefined) {
+    touch = true;
+    nextTime = assignedTime;
+  }
+  // A time of day only means something on a day.
+  if (nextDate === null) nextTime = null;
+
   const agChanged = nextId !== prevId;
   const dateChanged = nextDate !== prevDate;
+  const timeChanged = nextTime !== prevTime;
 
   // "Agriculturist Assigned" without anyone actually assigned is a
   // contradiction - block it here so the API can't be pushed into
@@ -540,11 +558,16 @@ export async function updateReportStatus(
   const sets: string[] = ['status = ?', 'cao_message = ?'];
   const params: (string | number | null)[] = [status, message || null];
   if (touch) {
-    sets.push('assigned_agriculturist_id = ?', 'assigned_agriculturist = ?', 'assigned_date = ?');
-    params.push(nextId, nextName, nextDate);
+    sets.push(
+      'assigned_agriculturist_id = ?',
+      'assigned_agriculturist = ?',
+      'assigned_date = ?',
+      'assigned_time = ?'
+    );
+    params.push(nextId, nextName, nextDate, nextTime);
     if (nextId === null) {
       sets.push('assigned_by = NULL');
-    } else if (agChanged || dateChanged) {
+    } else if (agChanged || dateChanged || timeChanged) {
       sets.push('assigned_by = ?');
       params.push(reviewerId);
     }

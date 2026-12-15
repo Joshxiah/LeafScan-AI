@@ -16,6 +16,7 @@ import { useSchedule } from '../hooks/useSchedule';
 import * as agriculturistService from '../services/agriculturist.service';
 import {
   formatDayLong,
+  formatTime,
   gridRange,
   manilaToday,
   monthOf,
@@ -165,6 +166,7 @@ export function AssignmentCalendar() {
                     {dayEntries.slice(0, MAX_CHIPS).map((entry) => (
                       <span
                         key={entry.reportId}
+                        title={entry.assignedTime ? `${entry.agriculturistName} · ${formatTime(entry.assignedTime)}` : undefined}
                         className={`block truncate rounded px-1.5 py-px text-[11px] font-medium ${chipColor(entry.agriculturistId)}`}
                       >
                         {entry.agriculturistName}
@@ -196,6 +198,9 @@ export function AssignmentCalendar() {
               <ul className="divide-y divide-gray-100">
                 {selectedEntries.map((entry) => (
                   <li key={entry.reportId} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3">
+                    <span className="w-[4.5rem] text-xs font-semibold text-gray-600">
+                      {entry.assignedTime ? formatTime(entry.assignedTime) : <span className="font-normal text-gray-400">No set time</span>}
+                    </span>
                     <span
                       className={`rounded px-2 py-0.5 text-xs font-medium ${chipColor(entry.agriculturistId)}`}
                     >

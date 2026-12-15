@@ -1,7 +1,21 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { formatLongDate, isValidIsoDate, manilaToday } from './manilaDate';
+import { formatLongDate, isValidClockTime, isValidIsoDate, manilaToday } from './manilaDate';
+
+describe('isValidClockTime', () => {
+  it('accepts HH:MM on the 24-hour clock', () => {
+    for (const time of ['00:00', '08:30', '12:00', '17:45', '23:59']) {
+      assert.equal(isValidClockTime(time), true, time);
+    }
+  });
+
+  it('rejects anything else', () => {
+    for (const time of ['24:00', '08:60', '8:30', '08:30:00', '8:30 AM', '0830', 'noon', '', ' 08:30']) {
+      assert.equal(isValidClockTime(time), false, time);
+    }
+  });
+});
 
 describe('isValidIsoDate', () => {
   it('accepts real calendar days', () => {

@@ -94,6 +94,23 @@ export function formatDayLong(iso: IsoDate): string {
   });
 }
 
+/** '08:30' / '17:00' -> '8:30 AM' / '5:00 PM'. Wall-clock text only: no Date, no zone. */
+export function formatTime(hhmm: string): string {
+  const match = /^(\d{2}):(\d{2})/.exec(hhmm);
+  if (!match) return hhmm;
+  const hours = Number(match[1]);
+  const minutes = match[2];
+  const suffix = hours >= 12 ? 'PM' : 'AM';
+  const hours12 = hours % 12 === 0 ? 12 : hours % 12;
+  return `${hours12}:${minutes} ${suffix}`;
+}
+
+/** Times offered for a field visit: every 30 minutes from 6:00 AM to 6:00 PM, as 'HH:MM'. */
+export const VISIT_TIMES: readonly string[] = Array.from({ length: 25 }, (_, i) => {
+  const total = 6 * 60 + i * 30;
+  return `${pad(Math.floor(total / 60))}:${pad(total % 60)}`;
+});
+
 /**
  * The weeks to draw for a month, Sunday first: whole weeks only, so the
  * first row starts on a Sunday and the last ends on a Saturday (4-6 rows).

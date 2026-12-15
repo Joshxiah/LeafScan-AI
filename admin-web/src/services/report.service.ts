@@ -57,14 +57,22 @@ export async function getReport(id: number): Promise<ReportDetail> {
  *
  * `assignedDate` ('YYYY-MM-DD', a Manila calendar day) is the day of the
  * visit; a new assignment needs one. The server answers 409 when that
- * agriculturist is already booked that day.
+ * agriculturist is already booked that day. `assignedTime` ('HH:MM', 24-hour)
+ * is the optional time of day of that visit; `null` clears it.
  */
 export async function updateReportStatus(
   id: number,
   status: AdminSettableStatus,
   message?: string,
   agriculturistId?: number | null,
-  assignedDate?: string | null
+  assignedDate?: string | null,
+  assignedTime?: string | null
 ): Promise<void> {
-  await api.patch<void>(`/reports/${id}/status`, { status, message, agriculturistId, assignedDate });
+  await api.patch<void>(`/reports/${id}/status`, {
+    status,
+    message,
+    agriculturistId,
+    assignedDate,
+    assignedTime,
+  });
 }

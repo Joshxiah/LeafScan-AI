@@ -327,6 +327,8 @@ export interface ScheduleEntry {
   reportId: number;
   /** 'YYYY-MM-DD', a Manila calendar day. */
   assignedDate: string;
+  /** Time of day of the visit, 'HH:MM' (24-hour); null = no set time. */
+  assignedTime: string | null;
   agriculturistId: number;
   agriculturistName: string;
   barangay: string | null;
@@ -345,19 +347,22 @@ export async function listSchedule(from: string, to: string): Promise<ScheduleEn
   const [rows] = await pool.query<RowDataPacket[]>(
     `SELECT r.id AS report_id,
             DATE_FORMAT(r.assigned_date, '%Y-%m-%d') AS assigned_date,
+            TIME_FORMAT(r.assigned_time, '%H:%i') AS assigned_time,
             ag.id AS agriculturist_id, ag.full_name AS agriculturist_name,
             r.barangay, u.full_name AS farmer_name, r.status
      FROM reports r
      JOIN agriculturists ag ON ag.id = r.assigned_agriculturist_id
      JOIN users u ON u.id = r.farmer_id
      WHERE r.assigned_date BETWEEN ? AND ?
-     ORDER BY r.assigned_date ASC, ag.full_name ASC, r.id ASC`,
+     ORDER BY r.assigned_date ASC, r.assigned_time IS NULL, r.assigned_time ASC,
+              ag.full_name ASC, r.id ASC`,
     [from, to]
   );
 
   return rows.map((row) => ({
     reportId: Number(row.report_id),
     assignedDate: row.assigned_date as string,
+    assignedTime: (row.assigned_time as string | null) ?? null,
     agriculturistId: Number(row.agriculturist_id),
     agriculturistName: row.agriculturist_name as string,
     barangay: (row.barangay as string | null) ?? null,

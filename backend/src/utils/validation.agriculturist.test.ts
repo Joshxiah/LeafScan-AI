@@ -63,6 +63,31 @@ describe('assignment date (reportStatusSchema.assignedDate)', () => {
   });
 });
 
+describe('assignment time (reportStatusSchema.assignedTime)', () => {
+  const status = 'agriculturist_assigned';
+
+  it('accepts HH:MM next to the date', () => {
+    const parsed = reportStatusSchema.parse({
+      status,
+      agriculturistId: 3,
+      assignedDate: '2026-12-15',
+      assignedTime: '08:30',
+    });
+    assert.equal(parsed.assignedTime, '08:30');
+  });
+
+  it('leaves it undefined when not sent, and allows null to clear it', () => {
+    assert.equal(reportStatusSchema.parse({ status }).assignedTime, undefined);
+    assert.equal(reportStatusSchema.parse({ status, assignedTime: null }).assignedTime, null);
+  });
+
+  it('rejects impossible or badly formatted times', () => {
+    for (const assignedTime of ['24:00', '08:61', '8:30', '08:30:00', '8:30 AM', 'noon', '']) {
+      assert.throws(() => reportStatusSchema.parse({ status, agriculturistId: 3, assignedTime }), assignedTime);
+    }
+  });
+});
+
 describe('schedule query (GET /agriculturists/schedule)', () => {
   it('accepts a month range', () => {
     assert.deepEqual(scheduleQuerySchema.parse({ from: '2026-12-01', to: '2026-12-31' }), {

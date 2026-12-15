@@ -215,6 +215,8 @@ export interface ReportDetail extends ReportSummary {
   assignedAgriculturist: string | null;
   /** Day of the agriculturist's visit, 'YYYY-MM-DD' (a Manila calendar day); null = none set. */
   assignedDate: string | null;
+  /** Time of day of the visit, 'HH:MM' (24-hour, Manila wall clock); null = no set time. */
+  assignedTime: string | null;
   /** The admin who made the current assignment. */
   assignedByName: string | null;
   reviewedByName: string | null;
@@ -350,6 +352,8 @@ export interface ScheduleEntry {
   reportId: number;
   /** 'YYYY-MM-DD', a Manila calendar day. */
   assignedDate: string;
+  /** Time of day of the visit, 'HH:MM' (24-hour); null = no set time. */
+  assignedTime: string | null;
   agriculturistId: number;
   agriculturistName: string;
   barangay: string | null;

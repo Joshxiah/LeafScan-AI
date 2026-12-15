@@ -10,7 +10,7 @@ import { z } from 'zod';
 import { BARANGAYS } from '../constants/barangays';
 import { ApiError } from './ApiError';
 import { findBrandName } from './brandNames';
-import { isValidIsoDate } from './manilaDate';
+import { isValidClockTime, isValidIsoDate } from './manilaDate';
 
 /**
  * An agriculturist's service area: every barangay they cover, each one
@@ -288,6 +288,18 @@ export const reportStatusSchema = z.object({
     .string()
     .trim()
     .refine(isValidIsoDate, 'Pick a valid date (YYYY-MM-DD)')
+    .nullable()
+    .optional(),
+  /**
+   * The time of day of that visit, 'HH:MM' on the 24-hour clock (Manila
+   * wall-clock time). Optional: omit to leave it alone, `null` clears it.
+   * It only means something together with a date, and it does NOT change
+   * the one-visit-per-agriculturist-per-day rule.
+   */
+  assignedTime: z
+    .string()
+    .trim()
+    .refine(isValidClockTime, 'Pick a valid time (HH:MM, 24-hour)')
     .nullable()
     .optional(),
   /**

@@ -24,8 +24,9 @@ import { useNotifications } from '../context/NotificationsContext';
 import { formatServiceArea } from '../utils/serviceArea';
 import { FormattedText } from '../components/FormattedText';
 import { VisitDatePicker } from '../components/VisitDatePicker';
+import { VisitTimePicker } from '../components/VisitTimePicker';
 import { useSchedule } from '../hooks/useSchedule';
-import { formatDay, type IsoDate } from '../utils/dates';
+import { formatDay, formatTime, type IsoDate } from '../utils/dates';
 import {
   RISK_NAME,
   STATUS_LABEL,
@@ -452,6 +453,8 @@ function ReportDetailModal({
   const [agriculturists, setAgriculturists] = useState<AgriculturistSummary[]>([]);
   // Day of the field visit ('YYYY-MM-DD', a Manila calendar day).
   const [assignedDate, setAssignedDate] = useState<IsoDate | null>(null);
+  // Optional time of day of that visit ('HH:MM', 24-hour, Manila wall clock).
+  const [assignedTime, setAssignedTime] = useState<string | null>(null);
   // Bumped after a save (or a 409) so the calendar and the "booked" markers refetch.
   const [scheduleReload, setScheduleReload] = useState(0);
   const [lightbox, setLightbox] = useState<ReportImage | null>(null);
@@ -477,6 +480,7 @@ function ReportDetailModal({
         setNextStatus(defaultNextStatus(detail.status));
         setAgriculturistId(detail.assignedAgriculturistId ?? null);
         setAssignedDate(detail.assignedDate ?? null);
+        setAssignedTime(detail.assignedTime ?? null);
         // Auto-expand the first reported disease so photos are one glance away.
         setOpenDisease(detail.diseaseBreakdown[0]?.classLabel ?? null);
         onChanged();
@@ -570,7 +574,9 @@ function ReportDetailModal({
         nextStatus,
         message.trim() || undefined,
         agriculturistRelevant ? agriculturistId : undefined,
-        agriculturistRelevant && agriculturistId != null ? assignedDate : undefined
+        agriculturistRelevant && agriculturistId != null ? assignedDate : undefined,
+        // A time only goes with a day; null clears a time that was set.
+        agriculturistRelevant && agriculturistId != null && assignedDate ? assignedTime : undefined
       );
       onChanged();
       setScheduleReload((n) => n + 1);
@@ -584,6 +590,7 @@ function ReportDetailModal({
       setNextStatus(defaultNextStatus(refreshed.status));
       setAgriculturistId(refreshed.assignedAgriculturistId ?? null);
       setAssignedDate(refreshed.assignedDate ?? null);
+      setAssignedTime(refreshed.assignedTime ?? null);
     } catch (error) {
       setErrorMessage(
         error instanceof ApiError ? error.message : 'Could not update this report.'
@@ -770,6 +777,7 @@ function ReportDetailModal({
                       {' '}
                       · <span className="font-semibold text-gray-700">Visit:</span>{' '}
                       {formatDay(report.assignedDate)}
+                      {report.assignedTime && ` · ${formatTime(report.assignedTime)}`}
                     </>
                   )}
                   {report.assignedByName && (
@@ -853,7 +861,8 @@ function ReportDetailModal({
                   </label>
                 )}
 
-                {agriculturistRelevant && (
+                {/* The visit date appears once an agriculturist is picked ... */}
+                {agriculturistRelevant && agriculturistId != null && (
                   <div>
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
                       Visit date
@@ -874,6 +883,18 @@ function ReportDetailModal({
                       </span>
                     )}
                   </div>
+                )}
+
+                {/* ... and the time of day once a date is picked. */}
+                {agriculturistRelevant && agriculturistId != null && assignedDate && (
+                  <label className="block">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
+                      Visit time <span className="font-normal normal-case">(optional)</span>
+                    </span>
+                    <div className="mt-1">
+                      <VisitTimePicker value={assignedTime} onChange={setAssignedTime} />
+                    </div>
+                  </label>
                 )}
 
                 <label className="block">

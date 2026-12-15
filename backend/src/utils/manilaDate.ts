@@ -26,6 +26,17 @@ export function isValidIsoDate(value: string): boolean {
   return day <= daysInMonth;
 }
 
+const CLOCK_TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/**
+ * True for a wall-clock time written 'HH:MM' on the 24-hour clock
+ * ('08:30', '17:00'). It is the visit time in Manila as the admin read it
+ * off the clock - stored as-is in a TIME column, never converted.
+ */
+export function isValidClockTime(value: string): boolean {
+  return CLOCK_TIME.test(value);
+}
+
 /** Today's date in Manila as 'YYYY-MM-DD', whatever zone the server runs in. */
 export function manilaToday(now: Date = new Date()): string {
   // The en-CA locale prints dates as YYYY-MM-DD.
