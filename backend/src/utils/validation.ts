@@ -274,9 +274,12 @@ export const reportStatusSchema = z.object({
   message: z.string().trim().max(500).optional().or(z.literal('')),
   /**
    * The agriculturist being sent to the area, chosen from the CAO's
-   * directory. Relevant for the agriculturist_* statuses. Send a
+   * directory. Only meaningful with status agriculturist_assigned (the
+   * admin UI sends it for no other status), where it is required. Send a
    * numeric id to assign, `null` to clear it, or omit to leave
-   * whatever is already recorded untouched.
+   * whatever is already recorded untouched. Moving a report back to a
+   * step before assignment clears the assignment whatever is sent here
+   * (see utils/reportAssignment.ts).
    */
   agriculturistId: z.number().int().positive().nullable().optional(),
   /**

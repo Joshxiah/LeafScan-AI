@@ -476,11 +476,10 @@ function ReportDetailModal({
       .getReport(reportId)
       .then((detail) => {
         if (!isMounted) return;
+        const status = defaultNextStatus(detail.status);
         setReport(detail);
-        setNextStatus(defaultNextStatus(detail.status));
-        setAgriculturistId(detail.assignedAgriculturistId ?? null);
-        setAssignedDate(detail.assignedDate ?? null);
-        setAssignedTime(detail.assignedTime ?? null);
+        setNextStatus(status);
+        applyAssignmentFields(detail, status);
         // Auto-expand the first reported disease so photos are one glance away.
         setOpenDisease(detail.diseaseBreakdown[0]?.classLabel ?? null);
         onChanged();
@@ -510,11 +509,30 @@ function ReportDetailModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [lightbox, onClose]);
 
-  // The "who is being sent?" picker only belongs to the Assign step -
-  // Agriculturist Required just flags that a visit is needed, the
-  // actual assignment happens separately.
-  const agriculturistRelevant =
-    nextStatus === 'agriculturist_assigned' || !!report?.assignedAgriculturist;
+  // The agriculturist, visit date and visit time only belong to the
+  // Agriculturist Assigned step. Every other status hides all three (and
+  // sends none of them); who is already assigned stays visible as the
+  // read-only line under STATUS.
+  const assigning = nextStatus === 'agriculturist_assigned';
+
+  /**
+   * Fills the assignment fields from the report - but only for the Assigned
+   * step. Any other step carries no agriculturist, date or time, so a value
+   * picked earlier can never be sent from a step that hides it.
+   */
+  function applyAssignmentFields(detail: ReportDetail, forStatus: AdminSettableStatus) {
+    const forAssigned = forStatus === 'agriculturist_assigned';
+    setAgriculturistId(forAssigned ? (detail.assignedAgriculturistId ?? null) : null);
+    setAssignedDate(forAssigned ? (detail.assignedDate ?? null) : null);
+    setAssignedTime(forAssigned ? (detail.assignedTime ?? null) : null);
+  }
+
+  function handleStatusChange(next: AdminSettableStatus) {
+    setNextStatus(next);
+    // An error about the assignment fields no longer applies once they are gone.
+    setErrorMessage(null);
+    if (report) applyAssignmentFields(report, next);
+  }
 
   // Agriculturists whose service area includes this report's barangay
   // (they may cover several) float to the top of the dropdown.
@@ -541,19 +559,15 @@ function ReportDetailModal({
 
   const pickedAgriculturist =
     agriculturistId != null ? sortedAgriculturists.find((a) => a.id === agriculturistId) : undefined;
-  const pickedIsBooked = agriculturistId != null && assignedDate != null && bookedIds.has(agriculturistId);
+  const pickedIsBooked =
+    assigning && agriculturistId != null && assignedDate != null && bookedIds.has(agriculturistId);
 
-  // A NEW assignment (someone different, or the Assigned step) needs a day.
-  // An old assignment made before the calendar existed may stay without one.
-  const dateRequired =
-    agriculturistRelevant &&
-    agriculturistId != null &&
-    !assignedDate &&
-    (nextStatus === 'agriculturist_assigned' || agriculturistId !== report?.assignedAgriculturistId);
+  // Assigning someone needs the day of the visit.
+  const dateRequired = assigning && agriculturistId != null && !assignedDate;
 
   async function handleUpdate() {
     setErrorMessage(null);
-    if (nextStatus === 'agriculturist_assigned' && agriculturistId == null) {
+    if (assigning && agriculturistId == null) {
       setErrorMessage('Pick an agriculturist before marking this report Agriculturist Assigned.');
       return;
     }
@@ -573,10 +587,12 @@ function ReportDetailModal({
         reportId,
         nextStatus,
         message.trim() || undefined,
-        agriculturistRelevant ? agriculturistId : undefined,
-        agriculturistRelevant && agriculturistId != null ? assignedDate : undefined,
+        // Only the Assigned step sends an agriculturist, day and time; every
+        // other status sends none of them (undefined is left out of the request).
+        assigning ? agriculturistId : undefined,
+        assigning ? assignedDate : undefined,
         // A time only goes with a day; null clears a time that was set.
-        agriculturistRelevant && agriculturistId != null && assignedDate ? assignedTime : undefined
+        assigning && assignedDate ? assignedTime : undefined
       );
       onChanged();
       setScheduleReload((n) => n + 1);
@@ -585,12 +601,11 @@ function ReportDetailModal({
         return;
       }
       const refreshed = await reportService.getReport(reportId);
+      const refreshedNext = defaultNextStatus(refreshed.status);
       setReport(refreshed);
       setMessage('');
-      setNextStatus(defaultNextStatus(refreshed.status));
-      setAgriculturistId(refreshed.assignedAgriculturistId ?? null);
-      setAssignedDate(refreshed.assignedDate ?? null);
-      setAssignedTime(refreshed.assignedTime ?? null);
+      setNextStatus(refreshedNext);
+      applyAssignmentFields(refreshed, refreshedNext);
     } catch (error) {
       setErrorMessage(
         error instanceof ApiError ? error.message : 'Could not update this report.'
@@ -800,7 +815,7 @@ function ReportDetailModal({
                   </span>
                   <select
                     value={nextStatus}
-                    onChange={(e) => setNextStatus(e.target.value as AdminSettableStatus)}
+                    onChange={(e) => handleStatusChange(e.target.value as AdminSettableStatus)}
                     className="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-800 focus:border-leaf-500 focus:outline-none"
                   >
                     {SETTABLE_STATUSES.map((s) => (
@@ -811,7 +826,7 @@ function ReportDetailModal({
                   </select>
                 </label>
 
-                {agriculturistRelevant && (
+                {assigning && (
                   <label className="block">
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
                       Agriculturist
@@ -847,7 +862,7 @@ function ReportDetailModal({
                         No agriculturists yet — add them on the Agriculturists page.
                       </span>
                     )}
-                    {nextStatus === 'agriculturist_assigned' && agriculturistId == null && (
+                    {agriculturistId == null && (
                       <span className="mt-1 block text-xs text-red-600">
                         Required to mark this report Agriculturist Assigned.
                       </span>
@@ -862,7 +877,7 @@ function ReportDetailModal({
                 )}
 
                 {/* The visit date appears once an agriculturist is picked ... */}
-                {agriculturistRelevant && agriculturistId != null && (
+                {assigning && agriculturistId != null && (
                   <div>
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
                       Visit date
@@ -886,7 +901,7 @@ function ReportDetailModal({
                 )}
 
                 {/* ... and the time of day once a date is picked. */}
-                {agriculturistRelevant && agriculturistId != null && assignedDate && (
+                {assigning && agriculturistId != null && assignedDate && (
                   <label className="block">
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
                       Visit time <span className="font-normal normal-case">(optional)</span>
@@ -914,7 +929,7 @@ function ReportDetailModal({
                   type="button"
                   disabled={
                     isUpdating ||
-                    (nextStatus === 'agriculturist_assigned' && agriculturistId == null) ||
+                    (assigning && agriculturistId == null) ||
                     dateRequired ||
                     pickedIsBooked
                   }

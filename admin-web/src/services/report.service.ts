@@ -51,9 +51,11 @@ export async function getReport(id: number): Promise<ReportDetail> {
  * PATCH /api/reports/:id/status
  * Advances a report through the field-assessment lifecycle, with an
  * optional short message relayed to the farmer and, for the
- * agriculturist steps, which agriculturist (from the CAO directory)
- * is being sent. `agriculturistId` omitted -> leave as recorded;
- * `null` -> clear it; a number -> assign that agriculturist.
+ * Agriculturist Assigned step ONLY, which agriculturist (from the CAO
+ * directory) is being sent. `agriculturistId` omitted -> leave as recorded;
+ * `null` -> clear it; a number -> assign that agriculturist. Omit all three
+ * assignment arguments for any other status - the server clears the
+ * assignment itself when a report moves back before Assigned.
  *
  * `assignedDate` ('YYYY-MM-DD', a Manila calendar day) is the day of the
  * visit; a new assignment needs one. The server answers 409 when that

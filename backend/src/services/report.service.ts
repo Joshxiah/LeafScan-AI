@@ -14,6 +14,7 @@ import { pool } from '../config/database';
 import { ApiError } from '../utils/ApiError';
 import { CreateReportInput } from '../utils/validation';
 import { formatLongDate, manilaToday } from '../utils/manilaDate';
+import { clearsAssignment } from '../utils/reportAssignment';
 import * as notificationService from './notification.service';
 
 export type ReportStatus =
@@ -429,6 +430,12 @@ function bookedMessage(name: string | null, isoDate: string): string {
  * can hold only one report per day - checked here with a clear 409,
  * and backed by the unique index uq_reports_agriculturist_date so two
  * simultaneous requests cannot both win.
+ *
+ * The assignment belongs to `agriculturist_assigned` and later: the other
+ * statuses never need an agriculturist or a day. Moving back to a step
+ * BEFORE assignment (see utils/reportAssignment.ts) clears it - agriculturist,
+ * day and time - and so frees the day; Field Assessment Completed and Resolved
+ * leave it as recorded.
  */
 export async function updateReportStatus(
   id: number,
@@ -470,7 +477,15 @@ export async function updateReportStatus(
   let nextId: number | null = prevId;
   let nextName: string | null = (report.assigned_agriculturist as string | null) ?? null;
 
-  if (agriculturistId !== undefined) {
+  if (clearsAssignment(status)) {
+    // Moved back to a step before assignment (Under Review, Verified, ...):
+    // nobody is assigned any more, whatever the request carries. The day is
+    // freed on the calendar; the date and time are dropped below because
+    // they only mean something with an agriculturist.
+    touch = true;
+    nextId = null;
+    nextName = null;
+  } else if (agriculturistId !== undefined) {
     touch = true;
     if (agriculturistId === null) {
       nextId = null;
