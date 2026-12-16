@@ -95,7 +95,8 @@ export function VisitTimePicker({ value, onChange, busy, date, now, keepTime = n
         </p>
       )}
       <p className="mt-0.5 text-[11px] text-gray-400">
-        A visit takes about {VISIT_MINUTES / 60} hours, so visits of one agriculturist cannot overlap.
+        A visit takes about {VISIT_MINUTES / 60} hours, so visits of one agriculturist cannot overlap. A visit
+        that is already Field Assessment Completed frees the time.
       </p>
     </div>
   );

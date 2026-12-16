@@ -31,7 +31,7 @@ import {
   type IsoDate,
   type YearMonth,
 } from '../utils/dates';
-import { isDayFull, isTodayOver, visitSpanText } from '../utils/visitSlots';
+import { holdsAgriculturist, isDayFull, isTodayOver, visitSpanText } from '../utils/visitSlots';
 import type { ScheduleEntry } from '../types';
 
 /** '8:00 AM – 11:00 AM (Susan Bangcoyan); ...' - what is already on an agriculturist's day. */
@@ -76,12 +76,17 @@ export function VisitDatePicker({
   const range = useMemo(() => gridRange(month), [month]);
   const { entries, isLoading, error } = useSchedule(range.from, range.to, reloadKey);
 
-  // This agriculturist's visits, by day, minus this report's own.
+  // This agriculturist's visits that still hold them, by day, minus this report's own.
   const visitsByDate = useMemo(() => {
     const map = new Map<IsoDate, ScheduleEntry[]>();
     if (agriculturistId === null) return map;
     for (const entry of entries) {
-      if (entry.agriculturistId === agriculturistId && entry.reportId !== reportId) {
+      // Finished visits (assessment completed / resolved) no longer hold the agriculturist.
+      if (
+        entry.agriculturistId === agriculturistId &&
+        entry.reportId !== reportId &&
+        holdsAgriculturist(entry.status)
+      ) {
         const list = map.get(entry.assignedDate);
         if (list) list.push(entry);
         else map.set(entry.assignedDate, [entry]);

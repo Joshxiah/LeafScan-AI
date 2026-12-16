@@ -13,17 +13,19 @@
 --                                  treats a visit as holding the
 --                                  agriculturist for 3 hours.
 --   reports.assigned_by     FK     the admin who made the assignment
---   UNIQUE (assigned_agriculturist_id, assigned_date, assigned_time)
+--   INDEX  (assigned_agriculturist_id, assigned_date, assigned_time)
 --
 -- One agriculturist may do SEVERAL visits on one day (e.g. 8:00 AM and
 -- 11:00 AM) as long as they do not overlap. The overlap rule lives in the
 -- backend (utils/visitSlots.ts), which checks it inside a transaction that
--- locks the agriculturist; the unique index above only refuses an
--- identical start time as a last line of defence.
+-- locks the agriculturist, so there is no UNIQUE key: a visit that is
+-- finished (Field Assessment Completed / Resolved) frees its time at once,
+-- even before its 3 hours are up, and a new visit may reuse that start time.
 --
 -- Until 2026-12-16 this file created UNIQUE (assigned_agriculturist_id,
--- assigned_date) - one visit per agriculturist per day. Re-running the file
--- replaces that index with the one above (step 3); no row is changed.
+-- assigned_date) - one visit per agriculturist per day - and for a short
+-- while a UNIQUE on (agriculturist, date, time). Re-running the file drops
+-- either one (step 3); no row is changed.
 --
 -- Existing assignments keep assigned_date = NULL (or a date with no time).
 -- MySQL / MariaDB allow any number of NULLs in a unique index, so old rows
@@ -99,26 +101,39 @@ SET @sql := IF(@has_fk = 0,
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- ------------------------------------------------------------
--- 3. The no-double-booking rule
---    (agriculturist, day) used to be unique: one visit per day. Now it is
---    (agriculturist, day, start time), so one agriculturist can do several
---    visits in a day. The new index is added FIRST (any data that obeys the
---    old rule obeys it, so it cannot fail) and the old one dropped after,
---    because the old one would still refuse the second visit of a day and
---    there is never a moment without protection. The foreign key on
---    assigned_agriculturist_id keeps its own index
---    (idx_reports_agriculturist), so dropping the old one is safe.
+-- 3. Indexes for the no-double-booking rule
+--    There used to be a UNIQUE key here: first (agriculturist, day) - one
+--    visit per day - and, for a few days, (agriculturist, day, start time).
+--    Neither can stay: a finished visit (Field Assessment Completed /
+--    Resolved) no longer holds the agriculturist, so a new visit may take
+--    exactly the start time a finished one had, and a unique key would
+--    refuse it. The overlap rule is enforced by the backend instead, inside
+--    a transaction that locks the agriculturist row, so two admins cannot
+--    book the same person at the same moment. This step leaves a plain
+--    index to keep that lookup fast, then drops any older UNIQUE key. The
+--    plain index is added FIRST so there is never a moment without an index
+--    to serve the foreign key / the lookup. No row is changed.
 -- ------------------------------------------------------------
 
 SET @has_idx := (
   SELECT COUNT(*) FROM information_schema.statistics
   WHERE table_schema = @db AND table_name = 'reports'
-    AND index_name = 'uq_reports_agriculturist_slot'
+    AND index_name = 'idx_reports_agriculturist_slot'
 );
 SET @sql := IF(@has_idx = 0,
   'ALTER TABLE reports
-     ADD UNIQUE KEY uq_reports_agriculturist_slot (assigned_agriculturist_id, assigned_date, assigned_time)',
-  'SELECT "uq_reports_agriculturist_slot already present"');
+     ADD INDEX idx_reports_agriculturist_slot (assigned_agriculturist_id, assigned_date, assigned_time)',
+  'SELECT "idx_reports_agriculturist_slot already present"');
+PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+
+SET @has_slot_uq := (
+  SELECT COUNT(*) FROM information_schema.statistics
+  WHERE table_schema = @db AND table_name = 'reports'
+    AND index_name = 'uq_reports_agriculturist_slot'
+);
+SET @sql := IF(@has_slot_uq > 0,
+  'ALTER TABLE reports DROP INDEX uq_reports_agriculturist_slot',
+  'SELECT "unique (agriculturist, day, time) key already gone"');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 SET @has_old := (
@@ -128,7 +143,7 @@ SET @has_old := (
 );
 SET @sql := IF(@has_old > 0,
   'ALTER TABLE reports DROP INDEX uq_reports_agriculturist_date',
-  'SELECT "old one-visit-per-day index already gone"');
+  'SELECT "old one-visit-per-day key already gone"');
 PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
 
 -- ============================================================

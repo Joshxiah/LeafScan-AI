@@ -14,6 +14,7 @@ import { Link } from 'react-router-dom';
 
 import { MonthCalendar } from './MonthCalendar';
 import { useSchedule } from '../hooks/useSchedule';
+import { holdsAgriculturist } from '../utils/visitSlots';
 import * as agriculturistService from '../services/agriculturist.service';
 import {
   formatDayLong,
@@ -99,7 +100,7 @@ export function AssignmentCalendar() {
         <p className="text-sm text-gray-500">
           <span className="font-semibold text-gray-900">{visitsThisMonth}</span>{' '}
           {visitsThisMonth === 1 ? 'visit' : 'visits'} this month
-          <span className="text-gray-400"> · visits of one agriculturist cannot overlap</span>
+          <span className="text-gray-400"> · visits of one agriculturist cannot overlap · faded visits are finished and free the time</span>
         </p>
 
         <select
@@ -167,9 +168,14 @@ export function AssignmentCalendar() {
                     {dayEntries.slice(0, MAX_CHIPS).map((entry) => (
                       <span
                         key={entry.reportId}
-                        title={entry.assignedTime ? `${entry.agriculturistName} · ${formatTime(entry.assignedTime)}` : undefined}
-                        className={`block truncate rounded px-1.5 py-px text-[11px] font-medium ${chipColor(entry.agriculturistId)}`}
+                        title={`${entry.agriculturistName}${entry.assignedTime ? ` · ${formatTime(entry.assignedTime)}` : ''}${
+                          holdsAgriculturist(entry.status) ? '' : ' · finished'
+                        }`}
+                        className={`block truncate rounded px-1.5 py-px text-[11px] font-medium ${chipColor(entry.agriculturistId)} ${
+                          holdsAgriculturist(entry.status) ? '' : 'opacity-50'
+                        }`}
                       >
+                        {holdsAgriculturist(entry.status) ? '' : '✓ '}
                         {entry.assignedTime ? `${formatTime(entry.assignedTime)} ` : ''}
                         {entry.agriculturistName}
                       </span>

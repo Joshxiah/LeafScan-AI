@@ -28,7 +28,7 @@ import { VisitTimePicker } from '../components/VisitTimePicker';
 import { useSchedule } from '../hooks/useSchedule';
 import { useMinuteClock } from '../hooks/useMinuteClock';
 import { formatDay, formatTime, type IsoDate } from '../utils/dates';
-import { findClash, isDayFull, isVisitTimePast, visitSpanText } from '../utils/visitSlots';
+import { findClash, holdsAgriculturist, isDayFull, isVisitTimePast, visitSpanText } from '../utils/visitSlots';
 import {
   RISK_NAME,
   STATUS_LABEL,
@@ -559,7 +559,8 @@ function ReportDetailModal({
   const visitsByAgriculturist = useMemo(() => {
     const map = new Map<number, ScheduleEntry[]>();
     for (const entry of dayEntries) {
-      if (entry.reportId === reportId) continue;
+      // A finished visit (assessment completed / resolved) holds nobody any more.
+      if (entry.reportId === reportId || !holdsAgriculturist(entry.status)) continue;
       const list = map.get(entry.agriculturistId);
       if (list) list.push(entry);
       else map.set(entry.agriculturistId, [entry]);

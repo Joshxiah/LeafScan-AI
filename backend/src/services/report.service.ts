@@ -14,7 +14,7 @@ import { pool } from '../config/database';
 import { ApiError } from '../utils/ApiError';
 import { CreateReportInput } from '../utils/validation';
 import { formatLongDate, manilaToday } from '../utils/manilaDate';
-import { clearsAssignment } from '../utils/reportAssignment';
+import { clearsAssignment, FINISHED_VISIT_STATUSES, isVisitFinished } from '../utils/reportAssignment';
 import { findClash, formatClock, formatVisitSpan, isVisitTimePast, VISIT_MINUTES } from '../utils/visitSlots';
 import * as notificationService from './notification.service';
 
@@ -473,7 +473,7 @@ export async function updateReportStatus(
   assignedTime?: string | null
 ): Promise<void> {
   const [rows] = await pool.query<RowDataPacket[]>(
-    `SELECT r.farmer_id, r.assigned_agriculturist, r.assigned_agriculturist_id,
+    `SELECT r.farmer_id, r.status, r.assigned_agriculturist, r.assigned_agriculturist_id,
             DATE_FORMAT(r.assigned_date, '%Y-%m-%d') AS assigned_date,
             TIME_FORMAT(r.assigned_time, '%H:%i') AS assigned_time,
             u.full_name AS farmer_name
@@ -619,8 +619,18 @@ export async function updateReportStatus(
 
   // A booking that is new or has moved (someone different, another day OR
   // another time) must not overlap another visit of that agriculturist.
+  // Only a report that is still to be visited holds the agriculturist: one
+  // being saved as Field Assessment Completed / Resolved is finished, so it
+  // is not checked. Bringing a finished report BACK to Assigned makes it
+  // hold its (unchanged) slot again, and somebody may have taken that slot
+  // in the meantime - so that is checked too.
+  const holdsAfter = !isVisitFinished(status);
+  const wasFinished = isVisitFinished(String(report.status ?? ''));
   const needsClashCheck =
-    nextId !== null && nextDate !== null && (agChanged || dateChanged || timeChanged);
+    holdsAfter &&
+    nextId !== null &&
+    nextDate !== null &&
+    (agChanged || dateChanged || timeChanged || wasFinished);
 
   const effectiveAgriculturist = nextName;
 
@@ -667,8 +677,10 @@ export async function updateReportStatus(
         `SELECT TIME_FORMAT(r.assigned_time, '%H:%i') AS assigned_time, u.full_name AS farmer_name
          FROM reports r
          JOIN users u ON u.id = r.farmer_id
-         WHERE r.assigned_agriculturist_id = ? AND r.assigned_date = ? AND r.id <> ?`,
-        [nextId, nextDate, id]
+         WHERE r.assigned_agriculturist_id = ? AND r.assigned_date = ? AND r.id <> ?
+           AND r.status NOT IN (?)`,
+        // A finished visit (assessment completed / resolved) holds nobody.
+        [nextId, nextDate, id, [...FINISHED_VISIT_STATUSES]]
       );
       const clash = findClash(
         nextTime,
@@ -689,8 +701,8 @@ export async function updateReportStatus(
     await connection.commit();
   } catch (error) {
     await connection.rollback();
-    // The unique index (agriculturist, day, time) refused an identical slot
-    // that slipped through - same answer as the overlap check.
+    // A server still carrying the old unique index (agriculturist, day[, time])
+    // refused an identical slot - same answer as the overlap check.
     if (
       (error as { code?: string }).code === 'ER_DUP_ENTRY' &&
       nextId !== null &&

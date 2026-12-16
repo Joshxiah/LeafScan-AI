@@ -23,3 +23,17 @@ const STATUSES_BEFORE_ASSIGNMENT: ReadonlySet<string> = new Set([
 export function clearsAssignment(status: string): boolean {
   return STATUSES_BEFORE_ASSIGNMENT.has(status);
 }
+
+/**
+ * Statuses in which the visit is DONE. The agriculturist has been (or the
+ * CAO has checked the case off), so the visit no longer holds them: their
+ * time is free for another report even when the 3 hours of the visit have
+ * not run out yet. The assignment itself stays on the report as the record
+ * of who went, and the visit stays on the calendar.
+ */
+export const FINISHED_VISIT_STATUSES: readonly string[] = ['field_assessment_completed', 'resolved'];
+
+/** True when a report with this status no longer holds its agriculturist's time. */
+export function isVisitFinished(status: string): boolean {
+  return FINISHED_VISIT_STATUSES.includes(status);
+}

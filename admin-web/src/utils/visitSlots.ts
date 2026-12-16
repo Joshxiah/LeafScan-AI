@@ -14,6 +14,18 @@
  */
 
 import { formatTime, manilaNowMinutes, manilaToday, VISIT_TIMES, type IsoDate } from './dates';
+import type { ReportStatus } from '../types';
+
+/**
+ * Does a visit on a report with this status still hold the agriculturist?
+ * Not once it is finished (Field Assessment Completed / Resolved): the
+ * agriculturist is free again at once, even before the visit's 3 hours are
+ * up. Finished visits stay on the calendar but block nothing. The server
+ * holds the same rule (backend/src/utils/reportAssignment.ts).
+ */
+export function holdsAgriculturist(status: ReportStatus): boolean {
+  return status !== 'field_assessment_completed' && status !== 'resolved';
+}
 
 /** How long one visit holds the agriculturist, in minutes (3 hours). */
 export const VISIT_MINUTES = 180;
