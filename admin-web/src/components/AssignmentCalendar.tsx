@@ -4,8 +4,9 @@
  * Shown on the Agriculturists page. Every day lists its agriculturists as
  * coloured name chips (each person keeps their own colour); click a day to
  * see the full list - barangay, farmer, report status - with a link to open
- * the report. Because one agriculturist can only be booked once a day, a
- * name never appears twice in one day.
+ * the report. One agriculturist can do several visits in a day as long as
+ * they do not overlap, so a name can appear more than once in a day - each
+ * chip then starts with its time.
  */
 
 import { useEffect, useMemo, useState } from 'react';
@@ -98,7 +99,7 @@ export function AssignmentCalendar() {
         <p className="text-sm text-gray-500">
           <span className="font-semibold text-gray-900">{visitsThisMonth}</span>{' '}
           {visitsThisMonth === 1 ? 'visit' : 'visits'} this month
-          <span className="text-gray-400"> · one visit per agriculturist per day</span>
+          <span className="text-gray-400"> · visits of one agriculturist cannot overlap</span>
         </p>
 
         <select
@@ -169,6 +170,7 @@ export function AssignmentCalendar() {
                         title={entry.assignedTime ? `${entry.agriculturistName} · ${formatTime(entry.assignedTime)}` : undefined}
                         className={`block truncate rounded px-1.5 py-px text-[11px] font-medium ${chipColor(entry.agriculturistId)}`}
                       >
+                        {entry.assignedTime ? `${formatTime(entry.assignedTime)} ` : ''}
                         {entry.agriculturistName}
                       </span>
                     ))}

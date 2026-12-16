@@ -103,10 +103,11 @@ export async function getReport(req: Request, res: Response): Promise<void> {
 /**
  * PATCH /api/reports/:id/status
  * CAO admin only. Advances a report through its field-assessment lifecycle.
- * Body may also carry `agriculturistId` + `assignedDate` ('YYYY-MM-DD') + an optional
- * `assignedTime` ('HH:MM') to book a
- * field visit: 409 AGRICULTURIST_BOOKED when that agriculturist already has a
- * report on that day.
+ * Body may also carry `agriculturistId` + `assignedDate` ('YYYY-MM-DD') +
+ * `assignedTime` ('HH:MM') to book a field visit (status agriculturist_assigned
+ * requires all three: 400 ASSIGN_DATE_REQUIRED / ASSIGN_TIME_REQUIRED).
+ * 409 AGRICULTURIST_BOOKED when that agriculturist already has a visit that
+ * overlaps the time (see utils/visitSlots.ts) - several visits a day are fine.
  */
 export async function updateReportStatus(req: Request, res: Response): Promise<void> {
   if (!req.user) {

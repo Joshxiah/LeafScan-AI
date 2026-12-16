@@ -15,6 +15,7 @@ import { ApiError } from '../utils/ApiError';
 import { CreateReportInput } from '../utils/validation';
 import { formatLongDate, manilaToday } from '../utils/manilaDate';
 import { clearsAssignment } from '../utils/reportAssignment';
+import { findClash, formatVisitSpan, VISIT_MINUTES } from '../utils/visitSlots';
 import * as notificationService from './notification.service';
 
 export type ReportStatus =
@@ -412,11 +413,33 @@ export async function markReportRead(id: number, adminId: number): Promise<void>
   await notificationService.markReadByReport(adminId, id);
 }
 
-function bookedMessage(name: string | null, isoDate: string): string {
-  return (
-    `${name ?? 'That agriculturist'} is already booked on ${formatLongDate(isoDate)}. ` +
-    'An agriculturist can have only one assignment per day - pick another date or another agriculturist.'
-  );
+/**
+ * What the 409 says. `clash` is the visit that is in the way; without it
+ * (two admins booking at the same instant) the message is generic.
+ */
+function bookedMessage(
+  name: string | null,
+  isoDate: string,
+  clash?: { assignedTime: string | null; farmerName: string | null }
+): string {
+  const who = name ?? 'That agriculturist';
+  const day = formatLongDate(isoDate);
+  const whose = clash?.farmerName ? ` (${clash.farmerName})` : '';
+
+  if (clash && clash.assignedTime === null) {
+    return (
+      `${who} already has a visit on ${day}${whose} with no set time, which holds the whole day. ` +
+      'Give that visit a time first, or pick another day or agriculturist.'
+    );
+  }
+  if (clash && clash.assignedTime !== null) {
+    return (
+      `${who} is already booked from ${formatVisitSpan(clash.assignedTime)} on ${day}${whose}. ` +
+      `A visit takes about ${VISIT_MINUTES / 60} hours and visits cannot overlap - ` +
+      'pick a time outside that window, or another day or agriculturist.'
+    );
+  }
+  return `${who} was just booked for that time on ${day}. Pick another time, day or agriculturist.`;
 }
 
 /**
@@ -425,11 +448,13 @@ function bookedMessage(name: string | null, isoDate: string): string {
  * track who last acted and when.
  *
  * It also owns the agriculturist assignment: WHO (`agriculturistId`)
- * and WHEN (`assignedDate`, a Manila calendar day, plus an optional
- * `assignedTime` of day). One agriculturist
- * can hold only one report per day - checked here with a clear 409,
- * and backed by the unique index uq_reports_agriculturist_date so two
- * simultaneous requests cannot both win.
+ * and WHEN (`assignedDate`, a Manila calendar day, AND `assignedTime`, the
+ * start of the visit - both required). One agriculturist can do several
+ * visits in a day but never two that overlap (utils/visitSlots.ts: a visit
+ * holds them for VISIT_MINUTES). That is checked here with a clear 409,
+ * inside a transaction that locks the agriculturist's row so two admins
+ * booking the same person at the same moment cannot both win; the unique
+ * index uq_reports_agriculturist_slot is the last line of defence.
  *
  * The assignment belongs to `agriculturist_assigned` and later: the other
  * statuses never need an agriculturist or a day. Moving back to a step
@@ -549,7 +574,23 @@ export async function updateReportStatus(
     );
   }
 
-  // New or moved booking: not in the past, and not already taken.
+  // ... and a time of day. The time is what lets one agriculturist do
+  // several visits in one day, so a day without it is not enough (and an
+  // existing time cannot be cleared). An unchanged visit made before the
+  // time was required may stay as it is until the report is next assigned.
+  if (
+    nextId !== null &&
+    nextDate !== null &&
+    nextTime === null &&
+    (agChanged || dateChanged || timeChanged || status === 'agriculturist_assigned')
+  ) {
+    throw ApiError.badRequest(
+      'Pick the time of the visit before assigning an agriculturist.',
+      'ASSIGN_TIME_REQUIRED'
+    );
+  }
+
+  // New or moved booking: not in the past (the overlap check comes with the save below).
   if (nextId !== null && nextDate !== null && (agChanged || dateChanged)) {
     if (nextDate < manilaToday()) {
       throw ApiError.badRequest(
@@ -557,16 +598,12 @@ export async function updateReportStatus(
         'ASSIGN_DATE_PAST'
       );
     }
-    const [clash] = await pool.query<RowDataPacket[]>(
-      `SELECT id FROM reports
-       WHERE assigned_agriculturist_id = ? AND assigned_date = ? AND id <> ?
-       LIMIT 1`,
-      [nextId, nextDate, id]
-    );
-    if (clash.length > 0) {
-      throw ApiError.conflict(bookedMessage(nextName, nextDate), 'AGRICULTURIST_BOOKED');
-    }
   }
+
+  // A booking that is new or has moved (someone different, another day OR
+  // another time) must not overlap another visit of that agriculturist.
+  const needsClashCheck =
+    nextId !== null && nextDate !== null && (agChanged || dateChanged || timeChanged);
 
   const effectiveAgriculturist = nextName;
 
@@ -596,15 +633,47 @@ export async function updateReportStatus(
   );
   params.push(reviewerId, reviewerId, id);
 
+  const connection = await pool.getConnection();
   try {
-    await pool.query<ResultSetHeader>(
+    // READ COMMITTED: every read below sees whatever other admins have
+    // committed so far, never an older snapshot of the day's bookings.
+    await connection.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    await connection.beginTransaction();
+
+    if (needsClashCheck && nextId !== null && nextDate !== null) {
+      // Lock this agriculturist's row: two admins booking the same person at
+      // the same moment take turns, so the second one finds the first one's
+      // visit in the list below instead of both passing the check.
+      await connection.query('SELECT id FROM agriculturists WHERE id = ? FOR UPDATE', [nextId]);
+
+      const [others] = await connection.query<RowDataPacket[]>(
+        `SELECT TIME_FORMAT(r.assigned_time, '%H:%i') AS assigned_time, u.full_name AS farmer_name
+         FROM reports r
+         JOIN users u ON u.id = r.farmer_id
+         WHERE r.assigned_agriculturist_id = ? AND r.assigned_date = ? AND r.id <> ?`,
+        [nextId, nextDate, id]
+      );
+      const clash = findClash(
+        nextTime,
+        others.map((row) => ({
+          assignedTime: (row.assigned_time as string | null) ?? null,
+          farmerName: (row.farmer_name as string | null) ?? null,
+        }))
+      );
+      if (clash) {
+        throw ApiError.conflict(bookedMessage(nextName, nextDate, clash), 'AGRICULTURIST_BOOKED');
+      }
+    }
+
+    await connection.query<ResultSetHeader>(
       `UPDATE reports SET ${sets.join(', ')} WHERE id = ?`,
       params
     );
+    await connection.commit();
   } catch (error) {
-    // Two admins booking the same agriculturist for the same day at the
-    // same moment: the pre-check above passed for both, the unique index
-    // lets only one through.
+    await connection.rollback();
+    // The unique index (agriculturist, day, time) refused an identical slot
+    // that slipped through - same answer as the overlap check.
     if (
       (error as { code?: string }).code === 'ER_DUP_ENTRY' &&
       nextId !== null &&
@@ -613,6 +682,8 @@ export async function updateReportStatus(
       throw ApiError.conflict(bookedMessage(nextName, nextDate), 'AGRICULTURIST_BOOKED');
     }
     throw error;
+  } finally {
+    connection.release();
   }
 
   // The acting CAO has plainly seen this report - clear their bell

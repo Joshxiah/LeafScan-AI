@@ -284,8 +284,9 @@ export const reportStatusSchema = z.object({
   agriculturistId: z.number().int().positive().nullable().optional(),
   /**
    * The day of the agriculturist's field visit, 'YYYY-MM-DD' (a calendar
-   * day in Manila, no time). Required when a NEW agriculturist is assigned.
-   * Omit to leave the recorded date alone; `null` clears it.
+   * day in Manila, no time). Required when an agriculturist is assigned
+   * (together with assignedTime). Omit to leave the recorded date alone;
+   * `null` clears it.
    */
   assignedDate: z
     .string()
@@ -294,10 +295,12 @@ export const reportStatusSchema = z.object({
     .nullable()
     .optional(),
   /**
-   * The time of day of that visit, 'HH:MM' on the 24-hour clock (Manila
-   * wall-clock time). Optional: omit to leave it alone, `null` clears it.
-   * It only means something together with a date, and it does NOT change
-   * the one-visit-per-agriculturist-per-day rule.
+   * The start time of that visit, 'HH:MM' on the 24-hour clock (Manila
+   * wall-clock time). Required whenever an agriculturist is assigned (the
+   * service answers 400 ASSIGN_TIME_REQUIRED without it): it is what lets
+   * one agriculturist do several visits in a day without overlapping
+   * (utils/visitSlots.ts). Omit to leave it alone. Only means something
+   * together with a date.
    */
   assignedTime: z
     .string()

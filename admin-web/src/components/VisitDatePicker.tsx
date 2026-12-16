@@ -7,9 +7,11 @@
  *
  * Days that cannot be chosen are greyed out:
  *   - days before today (Manila time), and
- *   - days the selected agriculturist is ALREADY booked on (crossed out,
- *     with the reason in the tooltip). One agriculturist, one visit per
- *     day. This report's own booking never blocks itself.
+ *   - days the selected agriculturist has NO free time left on (crossed out,
+ *     with the reason in the tooltip). An agriculturist can do several
+ *     visits in a day, so a day that only has some visits on it stays
+ *     pickable and gets a dot - the time field then offers what is free.
+ *     This report's own booking never blocks itself.
  *
  * The server enforces the same rule (409); this just makes the
  * impossible choice impossible to click.
@@ -28,7 +30,19 @@ import {
   type IsoDate,
   type YearMonth,
 } from '../utils/dates';
+import { isDayFull, visitSpanText } from '../utils/visitSlots';
 import type { ScheduleEntry } from '../types';
+
+/** '8:00 AM – 11:00 AM (Susan Bangcoyan); ...' - what is already on an agriculturist's day. */
+function describeVisits(visits: readonly ScheduleEntry[]): string {
+  return visits
+    .map((visit) =>
+      visit.assignedTime
+        ? `${visitSpanText(visit.assignedTime)}, ${visit.farmerName}`
+        : `no set time, ${visit.farmerName}`
+    )
+    .join('; ');
+}
 
 interface VisitDatePickerProps {
   value: IsoDate | null;
@@ -58,21 +72,23 @@ export function VisitDatePicker({
   const range = useMemo(() => gridRange(month), [month]);
   const { entries, isLoading, error } = useSchedule(range.from, range.to, reloadKey);
 
-  // The days this agriculturist is already busy, minus this report's own.
-  const bookedByDate = useMemo(() => {
-    const map = new Map<IsoDate, ScheduleEntry>();
+  // This agriculturist's visits, by day, minus this report's own.
+  const visitsByDate = useMemo(() => {
+    const map = new Map<IsoDate, ScheduleEntry[]>();
     if (agriculturistId === null) return map;
     for (const entry of entries) {
       if (entry.agriculturistId === agriculturistId && entry.reportId !== reportId) {
-        map.set(entry.assignedDate, entry);
+        const list = map.get(entry.assignedDate);
+        if (list) list.push(entry);
+        else map.set(entry.assignedDate, [entry]);
       }
     }
     return map;
   }, [entries, agriculturistId, reportId]);
 
-  // A day picked earlier that THIS agriculturist is already booked on (they
+  // A day picked earlier that THIS agriculturist has no free time on (they
   // were just switched): keep the calendar open so another day gets picked.
-  const valueIsBooked = value !== null && bookedByDate.has(value);
+  const valueIsBooked = value !== null && isDayFull(visitsByDate.get(value) ?? []);
   const showCalendar = open || value === null || valueIsBooked;
 
   return (
@@ -91,7 +107,7 @@ export function VisitDatePicker({
         >
           <span className="font-medium">{formatDay(value)}</span>
           <span className={`text-xs font-medium ${valueIsBooked ? 'text-red-600' : 'text-leaf-700'}`}>
-            {valueIsBooked ? 'Booked - pick another day' : showCalendar ? 'Close' : 'Change'}
+            {valueIsBooked ? 'Fully booked - pick another day' : showCalendar ? 'Close' : 'Change'}
           </span>
         </button>
       )}
@@ -110,9 +126,11 @@ export function VisitDatePicker({
               if (!day.inMonth) return <span className="block h-9" aria-hidden="true" />;
 
               const isPast = day.date < today;
-              const booked = bookedByDate.get(day.date);
+              const dayVisits = visitsByDate.get(day.date) ?? [];
+              const booked = isDayFull(dayVisits);
+              const partlyBooked = dayVisits.length > 0 && !booked;
               const isSelected = day.date === value;
-              const disabled = isPast || !!booked;
+              const disabled = isPast || booked;
 
               const tone = isSelected
                 ? 'bg-leaf-600 font-semibold text-white'
@@ -121,6 +139,8 @@ export function VisitDatePicker({
                   : isPast
                     ? 'text-gray-300'
                     : 'text-gray-700 hover:bg-leaf-100';
+
+              const who = agriculturistName ?? dayVisits[0]?.agriculturistName ?? 'This agriculturist';
 
               return (
                 <button
@@ -131,19 +151,31 @@ export function VisitDatePicker({
                     setOpen(false);
                   }}
                   aria-pressed={isSelected}
-                  aria-label={`${formatDayLong(day.date)}${booked ? ' - already booked' : isPast ? ' - past' : ''}`}
+                  aria-label={`${formatDayLong(day.date)}${
+                    booked ? ' - fully booked' : partlyBooked ? ' - has other visits' : isPast ? ' - past' : ''
+                  }`}
                   title={
                     booked
-                      ? `${booked.agriculturistName} is already booked on this day (${booked.barangay ?? 'another report'})`
-                      : isPast
-                        ? 'This day has passed'
-                        : undefined
+                      ? `${who} has no free time left on this day (${describeVisits(dayVisits)})`
+                      : partlyBooked
+                        ? `${who} already has: ${describeVisits(dayVisits)}. Pick a time that does not overlap.`
+                        : isPast
+                          ? 'This day has passed'
+                          : undefined
                   }
-                  className={`h-9 w-full rounded-lg text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-leaf-500 disabled:cursor-not-allowed ${tone} ${
+                  className={`relative h-9 w-full rounded-lg text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-leaf-500 disabled:cursor-not-allowed ${tone} ${
                     day.isToday && !isSelected ? 'ring-1 ring-leaf-500' : ''
                   }`}
                 >
                   {day.day}
+                  {partlyBooked && (
+                    <span
+                      aria-hidden="true"
+                      className={`absolute bottom-1 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full ${
+                        isSelected ? 'bg-white' : 'bg-amber-500'
+                      }`}
+                    />
+                  )}
                 </button>
               );
             }}
@@ -155,7 +187,7 @@ export function VisitDatePicker({
           <p className="mt-0.5 text-[11px] text-gray-400">
             Greyed-out days have passed
             {agriculturistId !== null
-              ? `; crossed-out days are already booked for ${agriculturistName ?? 'this agriculturist'}.`
+              ? `; crossed-out days have no free time left for ${agriculturistName ?? 'this agriculturist'}, and a dot means they already have a visit that day (pick a time that does not overlap).`
               : '. Choose an agriculturist to also see the days they are booked.'}
           </p>
           {error && <p className="mt-1 text-xs text-amber-700">{error} Booked days may not show.</p>}

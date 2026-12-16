@@ -27,6 +27,7 @@ import { VisitDatePicker } from '../components/VisitDatePicker';
 import { VisitTimePicker } from '../components/VisitTimePicker';
 import { useSchedule } from '../hooks/useSchedule';
 import { formatDay, formatTime, type IsoDate } from '../utils/dates';
+import { findClash, isDayFull, visitSpanText } from '../utils/visitSlots';
 import {
   RISK_NAME,
   STATUS_LABEL,
@@ -37,6 +38,7 @@ import {
   type ReportStatus,
   type ReportSummary,
   type RiskLevel,
+  type ScheduleEntry,
 } from '../types';
 
 const STATUS_OPTIONS: { label: string; value: ReportStatus | 'all' }[] = [
@@ -546,24 +548,45 @@ function ReportDetailModal({
     });
   }, [agriculturists, report?.barangay]);
 
-  // Who is already booked on the chosen day (this report's own booking
-  // does not count against itself). The same list the server checks.
+  // Everyone's visits on the chosen day, per agriculturist (this report's own
+  // booking does not count against itself). The same list the server checks.
+  // One agriculturist can have several visits in a day as long as they do not
+  // overlap, so this is a list per person, not a yes/no.
   const { entries: dayEntries } = useSchedule(assignedDate, assignedDate, scheduleReload);
-  const bookedIds = useMemo(
-    () =>
-      new Set(
-        dayEntries.filter((entry) => entry.reportId !== reportId).map((entry) => entry.agriculturistId)
-      ),
-    [dayEntries, reportId]
-  );
+  const visitsByAgriculturist = useMemo(() => {
+    const map = new Map<number, ScheduleEntry[]>();
+    for (const entry of dayEntries) {
+      if (entry.reportId === reportId) continue;
+      const list = map.get(entry.agriculturistId);
+      if (list) list.push(entry);
+      else map.set(entry.agriculturistId, [entry]);
+    }
+    return map;
+  }, [dayEntries, reportId]);
+  // Who has no free time left on the chosen day: greyed out in the dropdown.
+  const fullIds = useMemo(() => {
+    const ids = new Set<number>();
+    visitsByAgriculturist.forEach((visits, id) => {
+      if (isDayFull(visits)) ids.add(id);
+    });
+    return ids;
+  }, [visitsByAgriculturist]);
 
   const pickedAgriculturist =
     agriculturistId != null ? sortedAgriculturists.find((a) => a.id === agriculturistId) : undefined;
+  const pickedVisits =
+    agriculturistId != null ? (visitsByAgriculturist.get(agriculturistId) ?? []) : [];
   const pickedIsBooked =
-    assigning && agriculturistId != null && assignedDate != null && bookedIds.has(agriculturistId);
+    assigning && agriculturistId != null && assignedDate != null && fullIds.has(agriculturistId);
 
-  // Assigning someone needs the day of the visit.
+  // Assigning someone needs the day AND the time of the visit.
   const dateRequired = assigning && agriculturistId != null && !assignedDate;
+  const timeRequired = assigning && agriculturistId != null && !!assignedDate && !assignedTime;
+  // The chosen time would overlap another visit of that agriculturist that day.
+  const timeClash =
+    assigning && agriculturistId != null && assignedDate != null && assignedTime
+      ? findClash(assignedTime, pickedVisits)
+      : undefined;
 
   async function handleUpdate() {
     setErrorMessage(null);
@@ -575,9 +598,19 @@ function ReportDetailModal({
       setErrorMessage('Pick the date of the visit before assigning an agriculturist.');
       return;
     }
+    if (timeRequired) {
+      setErrorMessage('Pick the time of the visit before assigning an agriculturist.');
+      return;
+    }
     if (pickedIsBooked) {
       setErrorMessage(
-        `${pickedAgriculturist?.fullName ?? 'That agriculturist'} is already booked on this date. Pick another date or agriculturist.`
+        `${pickedAgriculturist?.fullName ?? 'That agriculturist'} has no free time left on this date. Pick another date or agriculturist.`
+      );
+      return;
+    }
+    if (timeClash) {
+      setErrorMessage(
+        `${pickedAgriculturist?.fullName ?? 'That agriculturist'} already has a visit that overlaps this time. Pick a time that does not overlap.`
       );
       return;
     }
@@ -591,7 +624,7 @@ function ReportDetailModal({
         // other status sends none of them (undefined is left out of the request).
         assigning ? agriculturistId : undefined,
         assigning ? assignedDate : undefined,
-        // A time only goes with a day; null clears a time that was set.
+        // The time always goes with the day (the guards above made it non-empty).
         assigning && assignedDate ? assignedTime : undefined
       );
       onChanged();
@@ -845,17 +878,24 @@ function ReportDetailModal({
                             {report.assignedAgriculturist ?? 'Currently assigned'} (inactive)
                           </option>
                         )}
-                      {sortedAgriculturists.map((a) => (
-                        // Already booked on the chosen day: greyed out and not pickable.
-                        <option key={a.id} value={a.id} disabled={bookedIds.has(a.id)}>
-                          {a.fullName}
-                          {a.barangays.length > 0 ? ` — ${formatServiceArea(a.barangays, 2)}` : ''}
-                          {report.barangay && a.barangays.includes(report.barangay)
-                            ? ' (this barangay)'
-                            : ''}
-                          {bookedIds.has(a.id) ? ' — Booked on this date' : ''}
-                        </option>
-                      ))}
+                      {sortedAgriculturists.map((a) => {
+                        const visitCount = visitsByAgriculturist.get(a.id)?.length ?? 0;
+                        return (
+                          // No free time left on the chosen day: greyed out and not pickable.
+                          <option key={a.id} value={a.id} disabled={fullIds.has(a.id)}>
+                            {a.fullName}
+                            {a.barangays.length > 0 ? ` — ${formatServiceArea(a.barangays, 2)}` : ''}
+                            {report.barangay && a.barangays.includes(report.barangay)
+                              ? ' (this barangay)'
+                              : ''}
+                            {fullIds.has(a.id)
+                              ? ' — Fully booked on this date'
+                              : visitCount > 0
+                                ? ` — ${visitCount} visit${visitCount === 1 ? '' : 's'} on this date`
+                                : ''}
+                          </option>
+                        );
+                      })}
                     </select>
                     {agriculturists.length === 0 && (
                       <span className="mt-1 block text-xs text-gray-400">
@@ -869,7 +909,7 @@ function ReportDetailModal({
                     )}
                     {pickedIsBooked && (
                       <span className="mt-1 block text-xs text-red-600">
-                        {pickedAgriculturist?.fullName ?? 'This agriculturist'} is already booked on{' '}
+                        {pickedAgriculturist?.fullName ?? 'This agriculturist'} has no free time left on{' '}
                         {formatDay(assignedDate as IsoDate)}. Pick another agriculturist or date.
                       </span>
                     )}
@@ -900,16 +940,32 @@ function ReportDetailModal({
                   </div>
                 )}
 
-                {/* ... and the time of day once a date is picked. */}
+                {/* ... and the time of day once a date is picked. Required, like the date. */}
                 {assigning && agriculturistId != null && assignedDate && (
-                  <label className="block">
+                  <div>
                     <span className="text-xs font-semibold uppercase tracking-wide text-gray-400">
-                      Visit time <span className="font-normal normal-case">(optional)</span>
+                      Visit time
                     </span>
                     <div className="mt-1">
-                      <VisitTimePicker value={assignedTime} onChange={setAssignedTime} />
+                      <VisitTimePicker
+                        value={assignedTime}
+                        onChange={setAssignedTime}
+                        busy={pickedVisits}
+                      />
                     </div>
-                  </label>
+                    {timeRequired && (
+                      <span className="mt-1 block text-xs text-red-600">
+                        Pick the time the agriculturist will visit.
+                      </span>
+                    )}
+                    {timeClash && (
+                      <span className="mt-1 block text-xs text-red-600">
+                        This time overlaps {timeClash.farmerName}&apos;s visit
+                        {timeClash.assignedTime ? ` (${visitSpanText(timeClash.assignedTime)})` : ''}. Pick a
+                        time that does not overlap.
+                      </span>
+                    )}
+                  </div>
                 )}
 
                 <label className="block">
@@ -931,7 +987,9 @@ function ReportDetailModal({
                     isUpdating ||
                     (assigning && agriculturistId == null) ||
                     dateRequired ||
-                    pickedIsBooked
+                    timeRequired ||
+                    pickedIsBooked ||
+                    !!timeClash
                   }
                   onClick={handleUpdate}
                   className="w-full rounded-lg bg-leaf-600 py-2.5 text-sm font-semibold text-white hover:bg-leaf-700 disabled:opacity-60"
