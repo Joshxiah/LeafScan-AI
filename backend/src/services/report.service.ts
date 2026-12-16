@@ -15,7 +15,7 @@ import { ApiError } from '../utils/ApiError';
 import { CreateReportInput } from '../utils/validation';
 import { formatLongDate, manilaToday } from '../utils/manilaDate';
 import { clearsAssignment } from '../utils/reportAssignment';
-import { findClash, formatVisitSpan, VISIT_MINUTES } from '../utils/visitSlots';
+import { findClash, formatClock, formatVisitSpan, isVisitTimePast, VISIT_MINUTES } from '../utils/visitSlots';
 import * as notificationService from './notification.service';
 
 export type ReportStatus =
@@ -598,6 +598,23 @@ export async function updateReportStatus(
         'ASSIGN_DATE_PAST'
       );
     }
+  }
+
+  // Today's visit must not start at a time that has already gone by (at
+  // 2:30 PM, 2:30 PM is still fine but 2:29 PM is not). Same rule as the date:
+  // only a new or moved booking is checked, so re-saving an unchanged visit
+  // that is already under way still works.
+  if (
+    nextId !== null &&
+    nextDate !== null &&
+    nextTime !== null &&
+    (agChanged || dateChanged || timeChanged) &&
+    isVisitTimePast(nextDate, nextTime)
+  ) {
+    throw ApiError.badRequest(
+      `${formatClock(nextTime)} has already passed today. Pick a later time.`,
+      'ASSIGN_TIME_PAST'
+    );
   }
 
   // A booking that is new or has moved (someone different, another day OR

@@ -6,7 +6,8 @@
  * showing that day; click the field to reopen it and change the day.
  *
  * Days that cannot be chosen are greyed out:
- *   - days before today (Manila time), and
+ *   - days before today (Manila time), and today itself once its last time
+ *     (6:00 PM) has gone by,
  *   - days the selected agriculturist has NO free time left on (crossed out,
  *     with the reason in the tooltip). An agriculturist can do several
  *     visits in a day, so a day that only has some visits on it stays
@@ -30,7 +31,7 @@ import {
   type IsoDate,
   type YearMonth,
 } from '../utils/dates';
-import { isDayFull, visitSpanText } from '../utils/visitSlots';
+import { isDayFull, isTodayOver, visitSpanText } from '../utils/visitSlots';
 import type { ScheduleEntry } from '../types';
 
 /** '8:00 AM – 11:00 AM (Susan Bangcoyan); ...' - what is already on an agriculturist's day. */
@@ -54,6 +55,8 @@ interface VisitDatePickerProps {
   reportId: number;
   /** Bump to reload the bookings (after a save or a 409). */
   reloadKey: number;
+  /** The current moment: which day is "today" and which of its times are left. */
+  now: Date;
 }
 
 export function VisitDatePicker({
@@ -63,8 +66,9 @@ export function VisitDatePicker({
   agriculturistName,
   reportId,
   reloadKey,
+  now,
 }: VisitDatePickerProps) {
-  const today = manilaToday();
+  const today = manilaToday(now);
   const [month, setMonth] = useState<YearMonth>(() => monthOf(value ?? today));
   // Reopened by hand after a day was picked; with no day chosen it is always open.
   const [open, setOpen] = useState(false);
@@ -127,16 +131,19 @@ export function VisitDatePicker({
 
               const isPast = day.date < today;
               const dayVisits = visitsByDate.get(day.date) ?? [];
-              const booked = isDayFull(dayVisits);
-              const partlyBooked = dayVisits.length > 0 && !booked;
+              // Today with every time already gone by: nothing left to book.
+              const timeUp = !isPast && isTodayOver(day.date, now);
+              // Full once the times that already passed today are counted too.
+              const booked = !timeUp && isDayFull(dayVisits, day.date, now);
+              const partlyBooked = dayVisits.length > 0 && !booked && !timeUp;
               const isSelected = day.date === value;
-              const disabled = isPast || booked;
+              const disabled = isPast || timeUp || booked;
 
               const tone = isSelected
                 ? 'bg-leaf-600 font-semibold text-white'
                 : booked
                   ? 'bg-red-50 text-red-300 line-through'
-                  : isPast
+                  : isPast || timeUp
                     ? 'text-gray-300'
                     : 'text-gray-700 hover:bg-leaf-100';
 
@@ -152,16 +159,26 @@ export function VisitDatePicker({
                   }}
                   aria-pressed={isSelected}
                   aria-label={`${formatDayLong(day.date)}${
-                    booked ? ' - fully booked' : partlyBooked ? ' - has other visits' : isPast ? ' - past' : ''
+                    booked
+                      ? ' - fully booked'
+                      : timeUp
+                        ? ' - no time left today'
+                        : partlyBooked
+                          ? ' - has other visits'
+                          : isPast
+                            ? ' - past'
+                            : ''
                   }`}
                   title={
                     booked
                       ? `${who} has no free time left on this day (${describeVisits(dayVisits)})`
                       : partlyBooked
                         ? `${who} already has: ${describeVisits(dayVisits)}. Pick a time that does not overlap.`
-                        : isPast
-                          ? 'This day has passed'
-                          : undefined
+                        : timeUp
+                          ? 'No time left today (visits run 6:00 AM to 6:00 PM)'
+                          : isPast
+                            ? 'This day has passed'
+                            : undefined
                   }
                   className={`relative h-9 w-full rounded-lg text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-leaf-500 disabled:cursor-not-allowed ${tone} ${
                     day.isToday && !isSelected ? 'ring-1 ring-leaf-500' : ''
@@ -185,7 +202,7 @@ export function VisitDatePicker({
             {value ? 'Pick another day to change it.' : 'Pick the day of the visit.'}
           </p>
           <p className="mt-0.5 text-[11px] text-gray-400">
-            Greyed-out days have passed
+            Greyed-out days have passed (or have no time left today)
             {agriculturistId !== null
               ? `; crossed-out days have no free time left for ${agriculturistName ?? 'this agriculturist'}, and a dot means they already have a visit that day (pick a time that does not overlap).`
               : '. Choose an agriculturist to also see the days they are booked.'}

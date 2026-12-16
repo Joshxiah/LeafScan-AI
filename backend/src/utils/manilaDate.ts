@@ -48,6 +48,22 @@ export function manilaToday(now: Date = new Date()): string {
   }).format(now);
 }
 
+/**
+ * The Manila wall-clock time right now, as minutes since midnight (14:30 ->
+ * 870), whatever zone the server runs in. Whole minutes: 14:30:59 is 870.
+ */
+export function manilaNowMinutes(now: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: MANILA_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const hours = Number(parts.find((part) => part.type === 'hour')?.value ?? '0');
+  const minutes = Number(parts.find((part) => part.type === 'minute')?.value ?? '0');
+  return hours * 60 + minutes;
+}
+
 /** '2026-12-15' -> 'Tuesday, December 15, 2026'. Pure calendar maths, no local time. */
 export function formatLongDate(isoDate: string): string {
   const match = ISO_DAY.exec(isoDate);

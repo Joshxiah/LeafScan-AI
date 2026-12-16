@@ -26,8 +26,9 @@ import { FormattedText } from '../components/FormattedText';
 import { VisitDatePicker } from '../components/VisitDatePicker';
 import { VisitTimePicker } from '../components/VisitTimePicker';
 import { useSchedule } from '../hooks/useSchedule';
+import { useMinuteClock } from '../hooks/useMinuteClock';
 import { formatDay, formatTime, type IsoDate } from '../utils/dates';
-import { findClash, isDayFull, visitSpanText } from '../utils/visitSlots';
+import { findClash, isDayFull, isVisitTimePast, visitSpanText } from '../utils/visitSlots';
 import {
   RISK_NAME,
   STATUS_LABEL,
@@ -459,6 +460,8 @@ function ReportDetailModal({
   const [assignedTime, setAssignedTime] = useState<string | null>(null);
   // Bumped after a save (or a 409) so the calendar and the "booked" markers refetch.
   const [scheduleReload, setScheduleReload] = useState(0);
+  // Ticks while the modal is open so "times that already passed today" stay current.
+  const now = useMinuteClock();
   const [lightbox, setLightbox] = useState<ReportImage | null>(null);
   const [openDisease, setOpenDisease] = useState<string | null>(null);
 
@@ -588,6 +591,25 @@ function ReportDetailModal({
       ? findClash(assignedTime, pickedVisits)
       : undefined;
 
+  // The time this report ALREADY holds on this agriculturist + day. Re-saving
+  // it unchanged is fine even if that time has gone by; only a new or moved
+  // visit must start at a time that has not passed (the server holds the same rule).
+  const keepTime =
+    report != null &&
+    agriculturistId != null &&
+    agriculturistId === report.assignedAgriculturistId &&
+    assignedDate === report.assignedDate
+      ? (report.assignedTime ?? null)
+      : null;
+  // Today's times that have already gone by cannot be picked for a new visit.
+  const timePast =
+    assigning &&
+    agriculturistId != null &&
+    assignedDate != null &&
+    assignedTime != null &&
+    assignedTime !== keepTime &&
+    isVisitTimePast(assignedDate, assignedTime, now);
+
   async function handleUpdate() {
     setErrorMessage(null);
     if (assigning && agriculturistId == null) {
@@ -600,6 +622,10 @@ function ReportDetailModal({
     }
     if (timeRequired) {
       setErrorMessage('Pick the time of the visit before assigning an agriculturist.');
+      return;
+    }
+    if (timePast) {
+      setErrorMessage('That time has already passed today. Pick a later time.');
       return;
     }
     if (pickedIsBooked) {
@@ -930,6 +956,7 @@ function ReportDetailModal({
                         agriculturistName={pickedAgriculturist?.fullName ?? report.assignedAgriculturist}
                         reportId={reportId}
                         reloadKey={scheduleReload}
+                        now={now}
                       />
                     </div>
                     {dateRequired && (
@@ -951,11 +978,19 @@ function ReportDetailModal({
                         value={assignedTime}
                         onChange={setAssignedTime}
                         busy={pickedVisits}
+                        date={assignedDate}
+                        now={now}
+                        keepTime={keepTime}
                       />
                     </div>
                     {timeRequired && (
                       <span className="mt-1 block text-xs text-red-600">
                         Pick the time the agriculturist will visit.
+                      </span>
+                    )}
+                    {timePast && (
+                      <span className="mt-1 block text-xs text-red-600">
+                        That time has already passed today. Pick a later time.
                       </span>
                     )}
                     {timeClash && (
@@ -988,6 +1023,7 @@ function ReportDetailModal({
                     (assigning && agriculturistId == null) ||
                     dateRequired ||
                     timeRequired ||
+                    timePast ||
                     pickedIsBooked ||
                     !!timeClash
                   }

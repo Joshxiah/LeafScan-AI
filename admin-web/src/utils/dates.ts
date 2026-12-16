@@ -52,6 +52,22 @@ export function manilaToday(now: Date = new Date()): IsoDate {
   }).format(now);
 }
 
+/**
+ * The Manila wall-clock time right now as minutes since midnight (2:30 PM is
+ * 870), whatever zone the browser is in. Whole minutes: 2:30:59 PM is 870.
+ */
+export function manilaNowMinutes(now: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: MANILA_TZ,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const hours = Number(parts.find((part) => part.type === 'hour')?.value ?? '0');
+  const minutes = Number(parts.find((part) => part.type === 'minute')?.value ?? '0');
+  return hours * 60 + minutes;
+}
+
 export function monthOf(iso: IsoDate): YearMonth {
   const [year, month] = iso.split('-').map(Number);
   return { year, month };

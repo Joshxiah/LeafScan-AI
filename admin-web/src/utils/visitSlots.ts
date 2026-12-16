@@ -13,7 +13,7 @@
  * the browser allowed - keep VISIT_MINUTES equal in both.
  */
 
-import { formatTime, VISIT_TIMES } from './dates';
+import { formatTime, manilaNowMinutes, manilaToday, VISIT_TIMES, type IsoDate } from './dates';
 
 /** How long one visit holds the agriculturist, in minutes (3 hours). */
 export const VISIT_MINUTES = 180;
@@ -50,8 +50,31 @@ export function findClash<T extends TimedVisit>(time: string | null, others: rea
   return others.find((other) => visitsOverlap(time, other.assignedTime));
 }
 
-/** Can no visit at all still be added to this day? (Nothing in the day's time list is free.) */
-export function isDayFull(visits: readonly TimedVisit[]): boolean {
+/**
+ * Has a visit that starts at `time` on `date` already begun? Only TODAY
+ * (Manila) has start times that have gone by: at 2:30 PM the 2:30 PM visit
+ * is still bookable, 6:00 AM to 2:29 PM are not. The server answers
+ * ASSIGN_TIME_PAST for the same rule (backend/src/utils/visitSlots.ts).
+ */
+export function isVisitTimePast(date: IsoDate, time: string, now: Date = new Date()): boolean {
+  if (date !== manilaToday(now)) return false;
+  return toMinutes(time) < manilaNowMinutes(now);
+}
+
+/** Is today over for new visits - every time in the day's list has already gone by? */
+export function isTodayOver(date: IsoDate, now: Date = new Date()): boolean {
+  return VISIT_TIMES.every((time) => isVisitTimePast(date, time, now));
+}
+
+/**
+ * Can no visit at all still be added to this day? Nothing in the day's time
+ * list is free: each time either overlaps one of `visits` or - when `date`
+ * is given and it is today - has already gone by. A day with no visits on it
+ * is never "full" (an over-today is `isTodayOver`'s business).
+ */
+export function isDayFull(visits: readonly TimedVisit[], date?: IsoDate, now: Date = new Date()): boolean {
   if (visits.length === 0) return false;
-  return VISIT_TIMES.every((time) => findClash(time, visits) !== undefined);
+  return VISIT_TIMES.every(
+    (time) => (date !== undefined && isVisitTimePast(date, time, now)) || findClash(time, visits) !== undefined
+  );
 }

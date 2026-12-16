@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { formatLongDate, isValidClockTime, isValidIsoDate, manilaToday } from './manilaDate';
+import { formatLongDate, isValidClockTime, isValidIsoDate, manilaNowMinutes, manilaToday } from './manilaDate';
 
 describe('isValidClockTime', () => {
   it('accepts HH:MM on the 24-hour clock', () => {
@@ -68,5 +68,19 @@ describe('formatLongDate', () => {
 
   it('returns unparseable input untouched', () => {
     assert.equal(formatLongDate('soon'), 'soon');
+  });
+});
+
+describe('manilaNowMinutes', () => {
+  it('reads the Manila clock (UTC+8) whatever the server zone is', () => {
+    // 06:30 UTC = 14:30 in Manila
+    assert.equal(manilaNowMinutes(new Date('2026-12-16T06:30:00Z')), 14 * 60 + 30);
+    // seconds do not count: 14:30:59 is still 14:30
+    assert.equal(manilaNowMinutes(new Date('2026-12-16T06:30:59Z')), 14 * 60 + 30);
+  });
+
+  it('wraps over midnight: 16:00 UTC is 00:00 the next day in Manila, never 24:00', () => {
+    assert.equal(manilaNowMinutes(new Date('2026-12-16T16:00:00Z')), 0);
+    assert.equal(manilaNowMinutes(new Date('2026-12-16T15:59:00Z')), 23 * 60 + 59);
   });
 });

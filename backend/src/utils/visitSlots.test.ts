@@ -6,6 +6,7 @@ import {
   findClash,
   formatClock,
   formatVisitSpan,
+  isVisitTimePast,
   minutesToClock,
   visitEnd,
   visitsOverlap,
@@ -92,5 +93,35 @@ describe('clock text', () => {
     assert.equal(visitEnd('08:00'), '11:00');
     assert.equal(formatVisitSpan('08:00'), '8:00 AM to 11:00 AM');
     assert.equal(formatVisitSpan('10:30'), '10:30 AM to 1:30 PM');
+  });
+});
+
+describe('isVisitTimePast (a start time that already went by today)', () => {
+  // 2026-12-16 14:30 in Manila (06:30 UTC)
+  const now = new Date('2026-12-16T06:30:00Z');
+
+  it('6:00 AM to 2:29 PM are gone today, 2:30 PM itself is still fine', () => {
+    assert.equal(isVisitTimePast('2026-12-16', '06:00', now), true);
+    assert.equal(isVisitTimePast('2026-12-16', '12:00', now), true);
+    assert.equal(isVisitTimePast('2026-12-16', '14:29', now), true);
+    assert.equal(isVisitTimePast('2026-12-16', '14:30', now), false);
+    assert.equal(isVisitTimePast('2026-12-16', '15:00', now), false);
+    assert.equal(isVisitTimePast('2026-12-16', '18:00', now), false);
+  });
+
+  it('a minute later 2:30 PM is gone too', () => {
+    assert.equal(isVisitTimePast('2026-12-16', '14:30', new Date('2026-12-16T06:31:00Z')), true);
+  });
+
+  it('only today can be past: tomorrow at 6:00 AM is fine', () => {
+    assert.equal(isVisitTimePast('2026-12-17', '06:00', now), false);
+  });
+
+  it('uses the Manila day, not the server day', () => {
+    // 20:00 UTC on the 16th is already 04:00 on the 17th in Manila
+    const lateUtc = new Date('2026-12-16T20:00:00Z');
+    assert.equal(isVisitTimePast('2026-12-17', '03:00', lateUtc), true);
+    assert.equal(isVisitTimePast('2026-12-17', '06:00', lateUtc), false);
+    assert.equal(isVisitTimePast('2026-12-16', '06:00', lateUtc), false);
   });
 });

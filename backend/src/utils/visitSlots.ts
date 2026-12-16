@@ -17,6 +17,8 @@
  * VISIT_MINUTES equal in both.
  */
 
+import { manilaNowMinutes, manilaToday } from './manilaDate';
+
 /** How long one visit holds the agriculturist, in minutes (3 hours). */
 export const VISIT_MINUTES = 180;
 
@@ -54,6 +56,17 @@ export function visitEnd(start: string): string {
 /** '8:00 AM to 11:00 AM' for a visit starting at `start`. */
 export function formatVisitSpan(start: string): string {
   return `${formatClock(start)} to ${formatClock(visitEnd(start))}`;
+}
+
+/**
+ * Has a visit that starts at `time` on `isoDate` already begun? Only TODAY
+ * (Manila) can have a start time that has passed: a visit at 2:30 PM is
+ * still bookable at 2:30 PM, but at 2:31 PM it is not. Earlier DAYS are the
+ * date check's business, later days never have passed.
+ */
+export function isVisitTimePast(isoDate: string, time: string, now: Date = new Date()): boolean {
+  if (isoDate !== manilaToday(now)) return false;
+  return clockToMinutes(time) < manilaNowMinutes(now);
 }
 
 /**
